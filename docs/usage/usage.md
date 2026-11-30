@@ -10,6 +10,12 @@ The infrastructure reconciler manages OpenStack resources using the native OpenS
 
 Starting with v1.60.0, migration from legacy Terraform state is no longer supported. Shoots still carrying Terraform state must first complete an infrastructure reconciliation with provider-openstack v1.51 through v1.59 to migrate their state before upgrading to v1.60 or later.
 
+## Bastion Configuration
+
+Bastion machine types and images are selected from the `CloudProfile`.
+Operators can configure `spec.bastion.machineType` and `spec.bastion.machineImage` to override Gardener's default selection.
+The selected image name and version must be present in `spec.machineImages` and mapped to an explicit OpenStack image ID for the shoot's region in `spec.providerConfig.machineImages`.
+
 ## Provider Secret Data
 
 Every shoot cluster references a `SecretBinding` or a `CredentialsBinding` which itself references a `Secret`, and this `Secret` contains the provider credentials of your OpenStack tenant.

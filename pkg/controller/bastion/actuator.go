@@ -16,7 +16,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
-	controllerconfig "github.com/gardener/gardener-extension-provider-openstack/pkg/apis/config"
 	openstackclient "github.com/gardener/gardener-extension-provider-openstack/pkg/openstack/client"
 )
 
@@ -29,14 +28,12 @@ type actuator struct {
 	client client.Client
 
 	openstackClientFactory openstackclient.FactoryFactory
-	bastionConfig          *controllerconfig.BastionConfig
 }
 
-func newActuator(mgr manager.Manager, openstackClientFactory openstackclient.FactoryFactory, bastionConfig *controllerconfig.BastionConfig) bastion.Actuator {
+func newActuator(mgr manager.Manager, openstackClientFactory openstackclient.FactoryFactory) bastion.Actuator {
 	return &actuator{
 		client:                 mgr.GetClient(),
 		openstackClientFactory: openstackClientFactory,
-		bastionConfig:          bastionConfig,
 	}
 }
 
@@ -109,12 +106,4 @@ func GetPrivateIP(s servers.Server, opts Options) (string, error) {
 func createFloatingIP(ctx context.Context, client openstackclient.Networking, parameters floatingips.CreateOpts) (floatingips.FloatingIP, error) {
 	fip, err := client.CreateFloatingIP(ctx, parameters)
 	return ptr.Deref(fip, floatingips.FloatingIP{}), err
-}
-
-func useBastionControllerConfig(bastionConfig *controllerconfig.BastionConfig) bool {
-	if bastionConfig == nil || bastionConfig.FlavorRef == "" || bastionConfig.ImageRef == "" {
-		return false
-	}
-
-	return true
 }

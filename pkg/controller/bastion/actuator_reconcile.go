@@ -19,7 +19,6 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/gophercloud/gophercloud/v2"
 	"github.com/gophercloud/gophercloud/v2/openstack/compute/v2/servers"
-	"github.com/gophercloud/gophercloud/v2/openstack/image/v2/images"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/extensions/layer3/floatingips"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/extensions/layer3/routers"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/extensions/security/groups"
@@ -64,39 +63,6 @@ func (a *actuator) Reconcile(ctx context.Context, log logr.Logger, bastion *exte
 	openstackClientFactory, err := a.openstackClientFactory.NewFactory(ctx, credentials)
 	if err != nil {
 		return util.DetermineError(fmt.Errorf("could not create Openstack client factory: %w", err), helper.KnownCodes)
-	}
-
-	// TODO(hebelsan) Remove bastionConfig via helm chart config map in future release
-	if useBastionControllerConfig(a.bastionConfig) {
-		imageClient, err := openstackClientFactory.Images()
-		if err != nil {
-			return util.DetermineError(err, helper.KnownCodes)
-		}
-
-		imageRes, err := imageClient.ListImages(ctx, images.ListOpts{
-			ID:         a.bastionConfig.ImageRef,
-			Visibility: "all",
-		})
-		if err != nil {
-			log.Info("image not found by id")
-		}
-		// we didn't find any image by ID. We will try to find by name.
-		if len(imageRes) == 0 {
-			imageRes, err = imageClient.ListImages(ctx, images.ListOpts{
-				Name:       a.bastionConfig.ImageRef,
-				Visibility: "all",
-			})
-			if err != nil {
-				return err
-			}
-		}
-		if len(imageRes) == 0 {
-			return fmt.Errorf("imageRef: '%s' not found neither by id or name", a.bastionConfig.ImageRef)
-		}
-		image := &imageRes[0]
-
-		opts.MachineType = a.bastionConfig.FlavorRef
-		opts.ImageID = image.ID
 	}
 
 	computeClient, err := openstackClientFactory.Compute()

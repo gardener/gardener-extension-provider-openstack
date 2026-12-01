@@ -10,6 +10,34 @@ The infrastructure reconciler manages OpenStack resources using the native OpenS
 
 Starting with v1.60.0, migration from legacy Terraform state is no longer supported. Shoots still carrying Terraform state must first complete an infrastructure reconciliation with provider-openstack v1.51 through v1.59 to migrate their state before upgrading to v1.60 or later.
 
+## Bastion Configuration
+
+Bastion machine types and images come from the `CloudProfile`. You can choose them explicitly or let Gardener choose automatically.
+All paths below refer to the `CloudProfile`.
+
+### Selecting the Machine and Image
+
+| Setting | To choose explicitly | If omitted |
+| --- | --- | --- |
+| Machine type | Set `spec.bastion.machineType.name` to an entry in `spec.machineTypes`. | Gardener automatically selects a usable machine type from `spec.machineTypes`. |
+| Image | Set `spec.bastion.machineImage.name` to an entry in `spec.machineImages`. | Gardener selects the first image in `spec.machineImages` with a supported, compatible version. |
+| Image version | Set `spec.bastion.machineImage.version` to a version of the chosen image. | Gardener selects that image's highest supported, compatible version. |
+
+Compatible means matching the selected machine's architecture and capabilities.
+If `spec.bastion` is absent, all three settings are selected automatically.
+
+### Mapping the Image to OpenStack
+
+The chosen image name and version need a matching entry in `spec.providerConfig.machineImages`.
+For that entry, the extension uses:
+
+1. **Regional image:** the `regions[].id` for the shoot's region.
+2. **Global fallback:** the `image` field if no regional ID is available.
+
+These fields belong to the matching version, or its matching `capabilityFlavors` entry when using capabilities.
+For bastions, the global `image` must contain an OpenStack image ID or image URL, not an image name.
+This fallback uses the same chosen image and version; if no mapping is available, reconciliation fails instead of trying another image.
+
 ## Provider Secret Data
 
 Every shoot cluster references a `SecretBinding` or a `CredentialsBinding` which itself references a `Secret`, and this `Secret` contains the provider credentials of your OpenStack tenant.

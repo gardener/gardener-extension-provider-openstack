@@ -1,3 +1,7 @@
+{{- $legacyBastionConfig := .Values.config.bastionConfig | default dict }}
+{{- if or $legacyBastionConfig.imageRef $legacyBastionConfig.flavorRef }}
+{{- fail "config.bastionConfig has been removed; configure the bastion machine type and image in the CloudProfile and remove the legacy Helm values" }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -29,6 +33,3 @@ data:
 {{- if .Values.config.etcd.backup }}
       backup: {{- toYaml .Values.config.etcd.backup | nindent 8 }}
 {{- end }}
-    bastionConfig:
-      imageRef:  {{ .Values.config.bastionConfig.imageRef }}
-      flavorRef: {{ .Values.config.bastionConfig.flavorRef }}

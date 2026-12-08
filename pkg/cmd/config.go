@@ -89,11 +89,3 @@ func (c *Config) ApplyHealthCheckConfig(config *healthcheckconfigv1alpha1.Health
 		*config = *c.Config.HealthCheckConfig
 	}
 }
-
-// ApplyBastionConfig applies the BastionConfig to the config
-// Deprecated: Configuring the bastion will be done via CloudProfile in future
-func (c *Config) ApplyBastionConfig(config *config.BastionConfig) {
-	if c.Config.BastionConfig != nil {
-		*config = *c.Config.BastionConfig
-	}
-}

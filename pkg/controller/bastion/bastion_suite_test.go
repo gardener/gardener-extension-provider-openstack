@@ -47,7 +47,7 @@ var _ = Describe("Bastion", func() {
 		maxLengthForResource = 63
 	})
 
-	Describe("DetermineOptions", func() {
+	Describe("NewOpts", func() {
 		It("should return options", func() {
 			options, err := NewOpts(bastion, cluster, log)
 			Expect(err).To(Not(HaveOccurred()))
@@ -59,6 +59,45 @@ var _ = Describe("Bastion", func() {
 				Name:      "cloudprovider",
 			}))
 			Expect(options.Region).To(Equal("eu-nl-1"))
+			Expect(options.MachineType).To(Equal("machineName"))
+			Expect(options.ImageID).To(Equal("bfcaecc3-e6f1-46b1-8e1a-a2b7fdeab17d"))
+		})
+
+		It("should use the explicitly configured CloudProfile bastion machine and image", func() {
+			image := cluster.CloudProfile.Spec.MachineImages[0].DeepCopy()
+			image.Name = "bastion-image"
+			cluster.CloudProfile.Spec.MachineImages = append(cluster.CloudProfile.Spec.MachineImages, *image)
+			providerConfig := createTestProviderConfig()
+			providerImage := providerConfig.MachineImages[0].DeepCopy()
+			providerImage.Name = "bastion-image"
+			providerImage.Versions[0].Regions[0].ID = "90b3c29b-7462-477f-9a39-99e0a65c3e34"
+			providerConfig.MachineImages = append(providerConfig.MachineImages, *providerImage)
+			cluster.CloudProfile.Spec.ProviderConfig.Raw = mustEncode(providerConfig)
+
+			cluster.CloudProfile.Spec.MachineTypes = append(cluster.CloudProfile.Spec.MachineTypes, gardencorev1beta1.MachineType{
+				Name:         "bastion-machine",
+				CPU:          resource.MustParse("8"),
+				Architecture: ptr.To("amd64"),
+			})
+			cluster.CloudProfile.Spec.Bastion = &gardencorev1beta1.Bastion{
+				MachineType: &gardencorev1beta1.BastionMachineType{Name: "bastion-machine"},
+				MachineImage: &gardencorev1beta1.BastionMachineImage{
+					Name:    "bastion-image",
+					Version: ptr.To("1.2.3"),
+				},
+			}
+
+			options, err := NewOpts(bastion, cluster, log)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(options.MachineType).To(Equal("bastion-machine"))
+			Expect(options.ImageID).To(Equal("90b3c29b-7462-477f-9a39-99e0a65c3e34"))
+		})
+
+		It("should fail when the CloudProfile has no image for the shoot region", func() {
+			cluster.Shoot.Spec.Region = "unknown-region"
+
+			_, err := NewOpts(bastion, cluster, log)
+			Expect(err).To(MatchError(ContainSubstring("failed to find image in cloud profile")))
 		})
 	})
 

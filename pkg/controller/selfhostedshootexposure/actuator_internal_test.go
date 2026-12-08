@@ -34,10 +34,6 @@ func TestEnsureSecurityGroupRule(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace},
 		Spec:       extensionsv1alpha1.SelfHostedShootExposureSpec{Port: 6443},
 	}
-	subnets := []openstackapi.Subnet{
-		{Purpose: openstackapi.PurposeNodes, ID: "nodes-ipv4", CIDR: ipv4CIDR},
-		{Purpose: openstackapi.PurposeNodesIPv6, ID: "nodes-ipv6", CIDR: ipv6CIDR},
-	}
 
 	ipv4Opts := rules.CreateOpts{
 		Direction:      rules.DirIngress,
@@ -72,6 +68,7 @@ func TestEnsureSecurityGroupRule(t *testing.T) {
 	tests := []struct {
 		name       string
 		family     gardencorev1beta1.IPFamily
+		cidr       string
 		existing   []rules.SecGroupRule
 		deleteID   string
 		deleteErr  error
@@ -79,72 +76,72 @@ func TestEnsureSecurityGroupRule(t *testing.T) {
 		wantErr    bool
 	}{
 		{
-			name: "creates a scoped IPv4 rule", family: gardencorev1beta1.IPFamilyIPv4,
+			name: "creates a scoped IPv4 rule", family: gardencorev1beta1.IPFamilyIPv4, cidr: ipv4CIDR,
 			wantCreate: &ipv4Opts,
 		},
 		{
-			name: "creates a scoped IPv6 rule", family: gardencorev1beta1.IPFamilyIPv6,
+			name: "creates a scoped IPv6 rule", family: gardencorev1beta1.IPFamilyIPv6, cidr: ipv6CIDR,
 			wantCreate: &ipv6Opts,
 		},
 		{
-			name: "replaces an empty IPv4 prefix", family: gardencorev1beta1.IPFamilyIPv4,
+			name: "replaces an empty IPv4 prefix", family: gardencorev1beta1.IPFamilyIPv4, cidr: ipv4CIDR,
 			existing: []rules.SecGroupRule{emptyIPv4}, deleteID: emptyIPv4.ID, wantCreate: &ipv4Opts,
 		},
 		{
-			name: "replaces an empty IPv6 prefix", family: gardencorev1beta1.IPFamilyIPv6,
+			name: "replaces an empty IPv6 prefix", family: gardencorev1beta1.IPFamilyIPv6, cidr: ipv6CIDR,
 			existing: []rules.SecGroupRule{emptyIPv6}, deleteID: emptyIPv6.ID, wantCreate: &ipv6Opts,
 		},
 		{
-			name: "replaces an explicit IPv4 any-source rule", family: gardencorev1beta1.IPFamilyIPv4,
+			name: "replaces an explicit IPv4 any-source rule", family: gardencorev1beta1.IPFamilyIPv4, cidr: ipv4CIDR,
 			existing: []rules.SecGroupRule{anyIPv4}, deleteID: anyIPv4.ID, wantCreate: &ipv4Opts,
 		},
 		{
-			name: "replaces an explicit IPv6 any-source rule", family: gardencorev1beta1.IPFamilyIPv6,
+			name: "replaces an explicit IPv6 any-source rule", family: gardencorev1beta1.IPFamilyIPv6, cidr: ipv6CIDR,
 			existing: []rules.SecGroupRule{anyIPv6}, deleteID: anyIPv6.ID, wantCreate: &ipv6Opts,
 		},
 		{
-			name: "preserves a correct IPv4 rule", family: gardencorev1beta1.IPFamilyIPv4,
+			name: "preserves a correct IPv4 rule", family: gardencorev1beta1.IPFamilyIPv4, cidr: ipv4CIDR,
 			existing: []rules.SecGroupRule{scopedIPv4},
 		},
 		{
-			name: "preserves a correct IPv6 rule", family: gardencorev1beta1.IPFamilyIPv6,
+			name: "preserves a correct IPv6 rule", family: gardencorev1beta1.IPFamilyIPv6, cidr: ipv6CIDR,
 			existing: []rules.SecGroupRule{scopedIPv6},
 		},
 		{
-			name: "removes a broad IPv4 rule alongside a correct rule", family: gardencorev1beta1.IPFamilyIPv4,
+			name: "removes a broad IPv4 rule alongside a correct rule", family: gardencorev1beta1.IPFamilyIPv4, cidr: ipv4CIDR,
 			existing: []rules.SecGroupRule{scopedIPv4, emptyIPv4}, deleteID: emptyIPv4.ID,
 		},
 		{
-			name: "removes a broad IPv6 rule alongside a correct rule", family: gardencorev1beta1.IPFamilyIPv6,
+			name: "removes a broad IPv6 rule alongside a correct rule", family: gardencorev1beta1.IPFamilyIPv6, cidr: ipv6CIDR,
 			existing: []rules.SecGroupRule{scopedIPv6, emptyIPv6}, deleteID: emptyIPv6.ID,
 		},
 		{
-			name: "propagates IPv4 deletion failures", family: gardencorev1beta1.IPFamilyIPv4,
+			name: "propagates IPv4 deletion failures", family: gardencorev1beta1.IPFamilyIPv4, cidr: ipv4CIDR,
 			existing: []rules.SecGroupRule{emptyIPv4}, deleteID: emptyIPv4.ID,
 			deleteErr: errors.New("neutron unavailable"), wantErr: true,
 		},
 		{
-			name: "propagates IPv6 deletion failures", family: gardencorev1beta1.IPFamilyIPv6,
+			name: "propagates IPv6 deletion failures", family: gardencorev1beta1.IPFamilyIPv6, cidr: ipv6CIDR,
 			existing: []rules.SecGroupRule{emptyIPv6}, deleteID: emptyIPv6.ID,
 			deleteErr: errors.New("neutron unavailable"), wantErr: true,
 		},
 		{
-			name: "propagates forbidden IPv4 deletion", family: gardencorev1beta1.IPFamilyIPv4,
+			name: "propagates forbidden IPv4 deletion", family: gardencorev1beta1.IPFamilyIPv4, cidr: ipv4CIDR,
 			existing: []rules.SecGroupRule{emptyIPv4}, deleteID: emptyIPv4.ID,
 			deleteErr: gophercloud.ErrUnexpectedResponseCode{Actual: http.StatusForbidden}, wantErr: true,
 		},
 		{
-			name: "propagates forbidden IPv6 deletion", family: gardencorev1beta1.IPFamilyIPv6,
+			name: "propagates forbidden IPv6 deletion", family: gardencorev1beta1.IPFamilyIPv6, cidr: ipv6CIDR,
 			existing: []rules.SecGroupRule{emptyIPv6}, deleteID: emptyIPv6.ID,
 			deleteErr: gophercloud.ErrUnexpectedResponseCode{Actual: http.StatusForbidden}, wantErr: true,
 		},
 		{
-			name: "ignores an already-deleted IPv4 rule", family: gardencorev1beta1.IPFamilyIPv4,
+			name: "ignores an already-deleted IPv4 rule", family: gardencorev1beta1.IPFamilyIPv4, cidr: ipv4CIDR,
 			existing: []rules.SecGroupRule{emptyIPv4}, deleteID: emptyIPv4.ID,
 			deleteErr: gophercloud.ErrUnexpectedResponseCode{Actual: http.StatusNotFound}, wantCreate: &ipv4Opts,
 		},
 		{
-			name: "ignores an already-deleted IPv6 rule", family: gardencorev1beta1.IPFamilyIPv6,
+			name: "ignores an already-deleted IPv6 rule", family: gardencorev1beta1.IPFamilyIPv6, cidr: ipv6CIDR,
 			existing: []rules.SecGroupRule{emptyIPv6}, deleteID: emptyIPv6.ID,
 			deleteErr: gophercloud.ErrUnexpectedResponseCode{Actual: http.StatusNotFound}, wantCreate: &ipv6Opts,
 		},
@@ -175,7 +172,7 @@ func TestEnsureSecurityGroupRule(t *testing.T) {
 					})
 			}
 
-			err := ensureSecurityGroupRule(ctx, networking, exposure, groupID, tt.family, subnets)
+			err := ensureSecurityGroupRule(ctx, networking, exposure, groupID, tt.family, tt.cidr)
 			if tt.wantErr {
 				if err == nil || !strings.Contains(err.Error(), tt.deleteErr.Error()) {
 					t.Fatalf("expected deletion error %v, got %v", tt.deleteErr, err)
@@ -187,30 +184,25 @@ func TestEnsureSecurityGroupRule(t *testing.T) {
 	}
 }
 
-func TestEnsureSecurityGroupRuleRejectsInvalidCIDR(t *testing.T) {
+func TestValidateNodesSubnetCIDRRejectsInvalidCIDR(t *testing.T) {
 	tests := []struct {
-		name    string
-		family  gardencorev1beta1.IPFamily
-		purpose openstackapi.Purpose
-		cidr    string
+		name   string
+		family gardencorev1beta1.IPFamily
+		cidr   string
 	}{
-		{"missing IPv4 CIDR", gardencorev1beta1.IPFamilyIPv4, openstackapi.PurposeNodes, ""},
-		{"missing IPv6 CIDR", gardencorev1beta1.IPFamilyIPv6, openstackapi.PurposeNodesIPv6, ""},
-		{"malformed IPv4 CIDR", gardencorev1beta1.IPFamilyIPv4, openstackapi.PurposeNodes, "invalid"},
-		{"malformed IPv6 CIDR", gardencorev1beta1.IPFamilyIPv6, openstackapi.PurposeNodesIPv6, "invalid"},
-		{"IPv6 CIDR for IPv4", gardencorev1beta1.IPFamilyIPv4, openstackapi.PurposeNodes, "2001:db8::/64"},
-		{"IPv4 CIDR for IPv6", gardencorev1beta1.IPFamilyIPv6, openstackapi.PurposeNodesIPv6, "10.0.0.0/24"},
+		{"missing IPv4 CIDR", gardencorev1beta1.IPFamilyIPv4, ""},
+		{"missing IPv6 CIDR", gardencorev1beta1.IPFamilyIPv6, ""},
+		{"malformed IPv4 CIDR", gardencorev1beta1.IPFamilyIPv4, "invalid"},
+		{"malformed IPv6 CIDR", gardencorev1beta1.IPFamilyIPv6, "invalid"},
+		{"IPv6 CIDR for IPv4", gardencorev1beta1.IPFamilyIPv4, "2001:db8::/64"},
+		{"IPv4 CIDR for IPv6", gardencorev1beta1.IPFamilyIPv6, "10.0.0.0/24"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// No cloud calls are expected, including deletion of existing rules.
-			networking := mocks.NewMockNetworking(gomock.NewController(t))
-			err := ensureSecurityGroupRule(context.Background(), networking,
-				&extensionsv1alpha1.SelfHostedShootExposure{}, "nodes-sg", tt.family,
-				[]openstackapi.Subnet{{Purpose: tt.purpose, ID: "nodes-subnet", CIDR: tt.cidr}})
+			err := validateNodesSubnetCIDR(&openstackapi.Subnet{ID: "nodes-subnet", CIDR: tt.cidr}, tt.family)
 			if err == nil {
-				t.Fatal("expected invalid nodes CIDR to prevent security group rule reconciliation")
+				t.Fatal("expected invalid nodes CIDR to fail validation")
 			}
 		})
 	}

@@ -25,10 +25,11 @@ const (
 	maxLengthForBaseName = 33
 )
 
-// BaseOptions contain the information needed for deleting a Bastion on Azure.
+// BaseOptions contain the information needed for discovering and deleting a Bastion on OpenStack.
 type BaseOptions struct {
 	BastionInstanceName string
-	SecurityGroup       string
+	SecurityGroupName   string
+	ProjectID           string
 	SecretReference     corev1.SecretReference
 	Logr                logr.Logger
 }
@@ -64,7 +65,7 @@ func NewBaseOpts(bastion *extensionsv1alpha1.Bastion, cluster *controller.Cluste
 	return BaseOptions{
 		BastionInstanceName: baseResourceName,
 		SecretReference:     secretReference,
-		SecurityGroup:       securityGroupName(baseResourceName),
+		SecurityGroupName:   securityGroupName(baseResourceName),
 		Logr:                log,
 	}, nil
 }

@@ -467,6 +467,19 @@ with a few additions:
 
 The featuregate `NewWorkerPoolHash` has no impact on the hash calculation for now.
 
+## Troubleshooting Bastion Operations
+
+Bastion reconciliation or deletion reports an error if matching OpenStack resources are ambiguous or their project, network or port associations do not match expectations.
+The controller does not choose an arbitrary resource or redirect a floating IP from an unexpected port.
+
+When an operation is blocked by such an error:
+
+1. Check the Bastion's status and the provider extension logs for the affected resource names, IDs and validation error.
+2. Inspect those resources in OpenStack. For duplicate matches, check server and security group names and floating IP descriptions. For association errors, check the instance's ports, fixed IPs, attached security groups and the floating IP's target port.
+3. Verify which resources belong to the Bastion before correcting conflicting names, descriptions or associations. Do not modify or delete resources belonging to another workload merely to make validation pass. If ownership is unclear, involve the responsible OpenStack administrator.
+
+After resolving the conflict, retry the failed Bastion operation. Do not remove the Bastion finalizer merely to bypass a validation error, as this can leave cloud resources behind.
+
 ## Profiling
 
 The controller exposes a [pprof](https://pkg.go.dev/net/http/pprof) endpoint on `127.0.0.1:8082` for runtime profiling. It binds to localhost only and is reachable exclusively via `kubectl port-forward`.

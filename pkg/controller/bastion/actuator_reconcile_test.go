@@ -59,23 +59,19 @@ var _ = Describe("EnsurePublicIPAddress", func() {
 	})
 
 	Describe("reusing existing FIP", func() {
-		It("should return existing FIP when status is ACTIVE", func() {
+		DescribeTable("should return existing FIP when status is ACTIVE", func(portID string) {
 			existingFips := []floatingips.FloatingIP{{
 				ID:         "fip-1",
 				FloatingIP: "1.2.3.4",
 				Status:     "ACTIVE",
-				PortID:     "port-id",
+				PortID:     portID,
 			}}
 
-			networkingClient.EXPECT().
-				GetFipByName(ctx, bastionInstanceName).
-				Return(existingFips, nil)
-
-			fip, err := ensurePublicIPAddress(ctx, opts, networkingClient, infraStatus)
+			fip, err := ensurePublicIPAddress(ctx, opts, networkingClient, infraStatus, &existingFips[0])
 			Expect(err).NotTo(HaveOccurred())
 			Expect(fip.ID).To(Equal("fip-1"))
 			Expect(fip.FloatingIP).To(Equal("1.2.3.4"))
-		})
+		}, Entry("associated", "port-id"), Entry("unassociated", ""))
 
 		It("should return existing FIP when status is DOWN and PortID is empty", func() {
 			existingFips := []floatingips.FloatingIP{{
@@ -85,11 +81,7 @@ var _ = Describe("EnsurePublicIPAddress", func() {
 				PortID:     "",
 			}}
 
-			networkingClient.EXPECT().
-				GetFipByName(ctx, bastionInstanceName).
-				Return(existingFips, nil)
-
-			fip, err := ensurePublicIPAddress(ctx, opts, networkingClient, infraStatus)
+			fip, err := ensurePublicIPAddress(ctx, opts, networkingClient, infraStatus, &existingFips[0])
 			Expect(err).NotTo(HaveOccurred())
 			Expect(fip.ID).To(Equal("fip-2"))
 			Expect(fip.FloatingIP).To(Equal("2.3.4.5"))
@@ -103,13 +95,8 @@ var _ = Describe("EnsurePublicIPAddress", func() {
 				PortID:     "port-id",
 			}}
 
-			networkingClient.EXPECT().
-				GetFipByName(ctx, bastionInstanceName).
-				Return(existingFips, nil)
-
-			_, err := ensurePublicIPAddress(ctx, opts, networkingClient, infraStatus)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("not active"))
+			_, err := ensurePublicIPAddress(ctx, opts, networkingClient, infraStatus, &existingFips[0])
+			Expect(err).To(MatchError(`cannot reuse floating IP "fip-3" for bastion "test-bastion-instance": status "DOWN", port ID "port-id"; expected ACTIVE, or DOWN without an associated port`))
 		})
 
 		It("should error when existing FIP has ERROR status", func() {
@@ -120,22 +107,13 @@ var _ = Describe("EnsurePublicIPAddress", func() {
 				PortID:     "",
 			}
 
-			networkingClient.EXPECT().
-				GetFipByName(ctx, bastionInstanceName).
-				Return([]floatingips.FloatingIP{existingFip}, nil)
-
-			_, err := ensurePublicIPAddress(ctx, opts, networkingClient, infraStatus)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("not active"))
+			_, err := ensurePublicIPAddress(ctx, opts, networkingClient, infraStatus, &existingFip)
+			Expect(err).To(MatchError(`cannot reuse floating IP "fip-4" for bastion "test-bastion-instance": status "ERROR", port ID ""; expected ACTIVE, or DOWN without an associated port`))
 		})
 	})
 
 	Describe("creating new FIP", func() {
-		It("should create new FIP and accept ACTIVE status", func() {
-			networkingClient.EXPECT().
-				GetFipByName(ctx, bastionInstanceName).
-				Return([]floatingips.FloatingIP{}, nil)
-
+		DescribeTable("should accept a newly created FIP in a usable state", func(status string) {
 			router := &routers.Router{
 				ID:     "router-id",
 				Status: "ACTIVE",
@@ -154,7 +132,7 @@ var _ = Describe("EnsurePublicIPAddress", func() {
 			mockFip := floatingips.FloatingIP{
 				ID:         "fip-new",
 				FloatingIP: "5.6.7.8",
-				Status:     "ACTIVE",
+				Status:     status,
 			}
 			networkingClient.EXPECT().
 				CreateFloatingIP(ctx, gomock.Any()).
@@ -163,46 +141,10 @@ var _ = Describe("EnsurePublicIPAddress", func() {
 				GetFloatingIP(ctx, gomock.Any()).
 				Return(mockFip, nil)
 
-			fip, err := ensurePublicIPAddress(ctx, opts, networkingClient, infraStatus)
+			fip, err := ensurePublicIPAddress(ctx, opts, networkingClient, infraStatus, nil)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(fip.ID).To(Equal("fip-new"))
-		})
-
-		It("should create new FIP and accept DOWN status after creation", func() {
-			networkingClient.EXPECT().
-				GetFipByName(ctx, bastionInstanceName).
-				Return([]floatingips.FloatingIP{}, nil)
-
-			router := &routers.Router{
-				ID:     "router-id",
-				Status: "ACTIVE",
-				GatewayInfo: routers.GatewayInfo{
-					NetworkID: "ext-net-id",
-					ExternalFixedIPs: []routers.ExternalFixedIP{{
-						IPAddress: "10.0.0.1",
-						SubnetID:  "ext-subnet-id",
-					}},
-				},
-			}
-			networkingClient.EXPECT().
-				GetRouterByID(ctx, infraStatus.Networks.Router.ID).
-				Return(router, nil)
-
-			mockFip := floatingips.FloatingIP{
-				ID:         "fip-new-down",
-				FloatingIP: "6.7.8.9",
-				Status:     "DOWN",
-			}
-			networkingClient.EXPECT().
-				CreateFloatingIP(ctx, gomock.Any()).
-				Return(&mockFip, nil)
-			networkingClient.EXPECT().
-				GetFloatingIP(ctx, gomock.Any()).
-				Return(mockFip, nil)
-
-			fip, err := ensurePublicIPAddress(ctx, opts, networkingClient, infraStatus)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(fip.ID).To(Equal("fip-new-down"))
-		})
+			Expect(fip.Status).To(Equal(status))
+		}, Entry("ACTIVE", "ACTIVE"), Entry("DOWN", "DOWN"))
 	})
 })

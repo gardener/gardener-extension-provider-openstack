@@ -24,7 +24,6 @@ import (
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/extensions/layer3/routers"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/extensions/security/groups"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/extensions/security/rules"
-	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/ports"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/utils/net"
@@ -111,41 +110,55 @@ func (a *actuator) Reconcile(ctx context.Context, log logr.Logger, bastion *exte
 
 	infraStatus, err := getInfrastructureStatus(ctx, a.client, cluster)
 	if err != nil {
-		return err
+		return util.DetermineError(err, helper.KnownCodes)
 	}
 
-	securityGroup, err := ensureSecurityGroup(ctx, networkingClient, opts)
+	opts.ProjectID, err = openstackClientFactory.ProjectID()
 	if err != nil {
 		return util.DetermineError(err, helper.KnownCodes)
 	}
 
-	err = ensureSecurityGroupRules(ctx, networkingClient, bastion, opts, infraStatus, securityGroup.ID)
+	resources, err := discoverBastionResources(ctx, computeClient, networkingClient, opts.BaseOptions)
+	if err != nil {
+		return util.DetermineError(err, helper.KnownCodes)
+	}
+	if err := resources.validateForReconcile(ctx, networkingClient, infraStatus); err != nil {
+		return util.DetermineError(err, helper.KnownCodes)
+	}
+
+	securityGroup, err := ensureSecurityGroup(ctx, networkingClient, opts, resources.securityGroup)
 	if err != nil {
 		return util.DetermineError(err, helper.KnownCodes)
 	}
 
+	instance, err := ensureComputeInstance(ctx, computeClient, infraStatus, opts, resources.instance)
+	if err != nil {
+		return util.DetermineError(err, helper.KnownCodes)
+	}
+
+	fip, err := ensurePublicIPAddress(ctx, opts, networkingClient, infraStatus, resources.floatingIP)
+	if err != nil {
+		return util.DetermineError(err, helper.KnownCodes)
+	}
+
+	err = ensureAssociateFIPWithInstance(ctx, networkingClient, instance, fip, securityGroup.ID, infraStatus.Networks.ID)
+	if err != nil {
+		return util.DetermineError(err, helper.KnownCodes)
+	}
+
+	// Keep rule updates after ensureAssociateFIPWithInstance: newly created
+	// instances also need port/FIP validation before we grant SSH access.
+	err = ensureBastionSecurityGroupRules(ctx, networkingClient, bastion, opts, infraStatus, securityGroup.ID)
+	if err != nil {
+		return util.DetermineError(err, helper.KnownCodes)
+	}
 	err = ensureShootWorkerSecurityGroupRules(ctx, networkingClient, opts, infraStatus, securityGroup.ID)
 	if err != nil {
 		return util.DetermineError(err, helper.KnownCodes)
 	}
 
-	instance, err := ensureComputeInstance(ctx, computeClient, infraStatus, opts)
-	if err != nil {
-		return util.DetermineError(err, helper.KnownCodes)
-	}
-
-	fipID, err := ensurePublicIPAddress(ctx, opts, networkingClient, infraStatus)
-	if err != nil {
-		return util.DetermineError(err, helper.KnownCodes)
-	}
-
-	err = ensureAssociateFIPWithInstance(ctx, networkingClient, instance, fipID)
-	if err != nil {
-		return util.DetermineError(err, helper.KnownCodes)
-	}
-
 	// check if the instance already exists and has an IP
-	endpoints, err := ensureEndpoints(instance, fipID, opts)
+	endpoints, err := ensureEndpoints(instance, fip, opts)
 	if err != nil {
 		return util.DetermineError(err, helper.KnownCodes)
 	}
@@ -171,26 +184,17 @@ func Retry(maxRetries int, delay time.Duration, log logr.Logger, fn func() error
 	return err
 }
 
-func ensurePublicIPAddress(ctx context.Context, opts Options, client openstackclient.Networking, infraStatus *openstackapi.InfrastructureStatus) (floatingips.FloatingIP, error) {
+func ensurePublicIPAddress(ctx context.Context, opts Options, client openstackclient.Networking, infraStatus *openstackapi.InfrastructureStatus, existing *floatingips.FloatingIP) (floatingips.FloatingIP, error) {
 	opts.Logr.Info("Ensuring public IP address for bastion instance", "name", opts.BastionInstanceName)
 
-	fips, err := client.GetFipByName(ctx, opts.BastionInstanceName)
-	if err != nil {
-		return floatingips.FloatingIP{}, err
-	}
-
-	if len(fips) > 1 {
-		return floatingips.FloatingIP{}, fmt.Errorf("bastion instance has more than one public IP address")
-	}
-
-	if len(fips) == 1 {
-		// A FIP that has no port associated, might be ACTIVE or DOWN depending on the version of Neutron
-		// Since it should never be DOWN and have a port associated, check against that
-		if fips[0].Status == "ACTIVE" || (fips[0].Status == "DOWN" && fips[0].PortID == "") {
-			opts.Logr.Info("Found existing public IP address for bastion instance", "name", opts.BastionInstanceName, "ip", fips[0].FloatingIP)
-			return fips[0], nil
+	if existing != nil {
+		// Unassociated FIPs may be ACTIVE or DOWN, depending on Neutron.
+		// Once associated with a port, require ACTIVE before reuse.
+		if existing.Status == "ACTIVE" || (existing.Status == "DOWN" && existing.PortID == "") {
+			opts.Logr.Info("Found existing public IP address for bastion instance", "name", opts.BastionInstanceName, "ip", existing.FloatingIP)
+			return *existing, nil
 		}
-		return floatingips.FloatingIP{}, fmt.Errorf("public IP address for %s is not active, status: %s", opts.BastionInstanceName, fips[0].Status)
+		return floatingips.FloatingIP{}, fmt.Errorf("cannot reuse floating IP %q for bastion %q: status %q, port ID %q; expected ACTIVE, or DOWN without an associated port", existing.ID, opts.BastionInstanceName, existing.Status, existing.PortID)
 	}
 
 	if infraStatus.Networks.FloatingPool.ID == "" {
@@ -254,7 +258,7 @@ func ensurePublicIPAddress(ctx context.Context, opts Options, client openstackcl
 	}
 	opts.Logr.Info("Public IP address created", "name", opts.BastionInstanceName, "ip", fip.FloatingIP)
 
-	// wait until floating IP is active
+	// Wait until the new floating IP reports ACTIVE or DOWN.
 	err = Retry(30, 5*time.Second, opts.Logr, func() error {
 		fip, err = client.GetFloatingIP(ctx, floatingips.ListOpts{ID: fip.ID})
 		if err != nil {
@@ -272,17 +276,12 @@ func ensurePublicIPAddress(ctx context.Context, opts Options, client openstackcl
 	return fip, err
 }
 
-func ensureComputeInstance(ctx context.Context, client openstackclient.Compute, infraStatus *openstackapi.InfrastructureStatus, opts Options) (servers.Server, error) {
+func ensureComputeInstance(ctx context.Context, client openstackclient.Compute, infraStatus *openstackapi.InfrastructureStatus, opts Options, existing *servers.Server) (servers.Server, error) {
 	opts.Logr.Info("Ensuring bastion compute instance", "name", opts.BastionInstanceName)
 
-	instances, err := findBastionInstances(ctx, client, opts.BastionInstanceName)
-	if openstackclient.IgnoreNotFoundError(err) != nil {
-		return servers.Server{}, err
-	}
-
-	if len(instances) == 1 {
-		opts.Logr.Info("Found existing bastion compute instance", "name", opts.BastionInstanceName, "id", instances[0].ID)
-		return instances[0], nil
+	if existing != nil {
+		opts.Logr.Info("Found existing bastion compute instance", "name", opts.BastionInstanceName, "id", existing.ID)
+		return *existing, nil
 	}
 
 	if infraStatus.Networks.ID == "" {
@@ -302,7 +301,7 @@ func ensureComputeInstance(ctx context.Context, client openstackclient.Compute, 
 		Name:           opts.BastionInstanceName,
 		FlavorRef:      flavorID,
 		ImageRef:       opts.ImageID,
-		SecurityGroups: []string{opts.SecurityGroup},
+		SecurityGroups: []string{opts.SecurityGroupName},
 		Networks:       []servers.Network{{UUID: infraStatus.Networks.ID}},
 		UserData:       opts.UserData,
 	}
@@ -312,11 +311,15 @@ func ensureComputeInstance(ctx context.Context, client openstackclient.Compute, 
 	if err != nil {
 		return servers.Server{}, fmt.Errorf("failed to create bastion compute instance: %w ", err)
 	}
+	if instance.ID == "" {
+		return servers.Server{}, errors.New("created bastion instance has no ID")
+	}
+	instanceID := instance.ID
 
 	// wait until instance and floatingIP are ready
 	err = Retry(60, 10*time.Second, opts.Logr, func() error {
 		// refresh bastion instance
-		instance, err = getBastionInstance(ctx, client, opts.BastionInstanceName)
+		instance, err = getBastionInstance(ctx, client, instanceID)
 		if err != nil {
 			return util.DetermineError(err, helper.KnownCodes)
 		}
@@ -374,42 +377,25 @@ func addressToIngress(dnsName string, ipAddress string) *corev1.LoadBalancerIngr
 	return ingress
 }
 
-func ensureAssociateFIPWithInstance(ctx context.Context, networkClient openstackclient.Networking, instance servers.Server, floatingIP floatingips.FloatingIP) error {
-	// the floatingIP is already associated
-	if floatingIP.PortID != "" {
-		return nil
-	}
-
-	return associateFIPWithInstance(ctx, networkClient, instance, floatingIP)
-}
-
-func associateFIPWithInstance(ctx context.Context, networkClient openstackclient.Networking, instance servers.Server, floatingIP floatingips.FloatingIP) error {
+func ensureAssociateFIPWithInstance(ctx context.Context, networkClient openstackclient.Networking, instance servers.Server, floatingIP floatingips.FloatingIP, securityGroupID, networkID string) error {
 	instancePorts, err := networkClient.GetInstancePorts(ctx, instance.ID)
 	if err != nil {
 		return err
 	}
-
-	if len(instancePorts) == 0 {
-		return fmt.Errorf("no ports found for instance id %s", instance.ID)
+	instancePort, err := bastionPortForReconcile(instancePorts, instance, securityGroupID, networkID, &floatingIP)
+	if err != nil {
+		return err
 	}
-
-	// maybe we need to refine which port to use
-	var instancePort *ports.Port
-	for _, port := range instancePorts {
-		if port.Status == "ACTIVE" {
-			instancePort = &port
-			break
-		}
+	if instance.Status != "ACTIVE" || instancePort.Status != "ACTIVE" {
+		return fmt.Errorf("bastion instance %q and its port must be active", instance.ID)
 	}
-
-	if instancePort == nil {
-		return fmt.Errorf("no active port found for instance id %s", instance.ID)
+	if floatingIP.PortID != "" {
+		return nil
 	}
-
 	return networkClient.UpdateFIPWithPort(ctx, floatingIP.ID, instancePort.ID)
 }
 
-func ensureSecurityGroupRules(ctx context.Context, client openstackclient.Networking, bastion *extensionsv1alpha1.Bastion, opts Options, infraStatus *openstackapi.InfrastructureStatus, secGroupID string) error {
+func ensureBastionSecurityGroupRules(ctx context.Context, client openstackclient.Networking, bastion *extensionsv1alpha1.Bastion, opts Options, infraStatus *openstackapi.InfrastructureStatus, bastionSecGroupID string) error {
 	ingressPermissions, err := ingressPermissions(bastion)
 	if err != nil {
 		return err
@@ -424,12 +410,12 @@ func ensureSecurityGroupRules(ctx context.Context, client openstackclient.Networ
 	var wantedRules []rules.CreateOpts
 	for _, ingressPermission := range ingressPermissions {
 		wantedRules = append(wantedRules,
-			IngressAllowSSH(opts, ingressPermission.EtherType, secGroupID, ingressPermission.CIDR, ""),
+			IngressAllowSSH(opts, ingressPermission.EtherType, bastionSecGroupID, ingressPermission.CIDR, ""),
 		)
 	}
-	wantedRules = append(wantedRules, EgressAllowSSHToWorker(opts, secGroupID, infraStatus.SecurityGroups[0].ID))
+	wantedRules = append(wantedRules, EgressAllowSSHToWorker(opts, bastionSecGroupID, infraStatus.SecurityGroups[0].ID))
 
-	currentRules, err := client.ListRules(ctx, rules.ListOpts{SecGroupID: secGroupID})
+	currentRules, err := client.ListRules(ctx, rules.ListOpts{SecGroupID: bastionSecGroupID})
 	if err != nil {
 		return fmt.Errorf("failed to list rules: %w", err)
 	}
@@ -538,27 +524,18 @@ func createSecurityGroupRuleIfNotExist(ctx context.Context, log logr.Logger, cli
 	return nil
 }
 
-func ensureSecurityGroup(ctx context.Context, client openstackclient.Networking, opts Options) (groups.SecGroup, error) {
-	opts.Logr.Info("Ensuring security group for bastion", "name", opts.SecurityGroup)
+func ensureSecurityGroup(ctx context.Context, client openstackclient.Networking, opts Options, existing *groups.SecGroup) (groups.SecGroup, error) {
+	opts.Logr.Info("Ensuring security group for bastion", "name", opts.SecurityGroupName)
 
-	securityGroups, err := client.GetSecurityGroupByName(ctx, opts.SecurityGroup)
-	if err != nil {
-		return groups.SecGroup{}, err
+	if existing != nil {
+		opts.Logr.Info("Security Group already exists", "name", existing.Name, "id", existing.ID)
+		return *existing, nil
 	}
 
-	if len(securityGroups) > 1 {
-		return groups.SecGroup{}, fmt.Errorf("found more than one security group with name %s", opts.SecurityGroup)
-	}
-
-	if len(securityGroups) == 1 {
-		opts.Logr.Info("Security Group already exists", "name", securityGroups[0].Name, "id", securityGroups[0].ID)
-		return securityGroups[0], nil
-	}
-
-	opts.Logr.Info("Creating new security group", "security group", opts.SecurityGroup)
+	opts.Logr.Info("Creating new security group", "security group", opts.SecurityGroupName)
 	result, err := client.CreateSecurityGroup(ctx, groups.CreateOpts{
-		Name:        opts.SecurityGroup,
-		Description: opts.SecurityGroup,
+		Name:        opts.SecurityGroupName,
+		Description: opts.SecurityGroupName,
 	})
 	if err != nil {
 		return groups.SecGroup{}, err
@@ -568,12 +545,12 @@ func ensureSecurityGroup(ctx context.Context, client openstackclient.Networking,
 	return *result, nil
 }
 
-func ensureShootWorkerSecurityGroupRules(ctx context.Context, client openstackclient.Networking, opts Options, infraStatus *openstackapi.InfrastructureStatus, secGroupID string) error {
+func ensureShootWorkerSecurityGroupRules(ctx context.Context, client openstackclient.Networking, opts Options, infraStatus *openstackapi.InfrastructureStatus, bastionSecGroupID string) error {
 	if len(infraStatus.SecurityGroups) == 0 {
 		return errors.New("shoot security groups not found")
 	}
 
-	allowSSHRule := IngressAllowSSH(opts, rules.EtherType4, infraStatus.SecurityGroups[0].ID, "", secGroupID)
+	allowSSHRule := IngressAllowSSH(opts, rules.EtherType4, infraStatus.SecurityGroups[0].ID, "", bastionSecGroupID)
 	if err := createSecurityGroupRuleIfNotExist(ctx, opts.Logr, client, allowSSHRule); err != nil {
 		return fmt.Errorf("failed to add shoot worker security group rule for %s: %w", allowSSHRule.Description, err)
 	}

@@ -15,6 +15,9 @@ import (
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	ctrlerror "github.com/gardener/gardener/pkg/controllerutils/reconciler"
 	"github.com/go-logr/logr"
+	"github.com/gophercloud/gophercloud/v2/openstack/compute/v2/servers"
+	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/extensions/layer3/floatingips"
+	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/extensions/security/groups"
 
 	"github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack/helper"
 	"github.com/gardener/gardener-extension-provider-openstack/pkg/openstack"
@@ -47,98 +50,84 @@ func (a *actuator) Delete(ctx context.Context, log logr.Logger, bastion *extensi
 		return util.DetermineError(err, helper.KnownCodes)
 	}
 
-	err = removeBastionInstance(ctx, computeClient, opts)
+	opts.ProjectID, err = openstackClientFactory.ProjectID()
 	if err != nil {
-		return util.DetermineError(fmt.Errorf("failed to remove bastion instance: %w", err), helper.KnownCodes)
+		return err
 	}
 
-	err = removePublicIPAddress(ctx, networkingClient, opts)
+	resources, err := discoverBastionResources(ctx, computeClient, networkingClient, opts)
+	if err != nil {
+		return util.DetermineError(err, helper.KnownCodes)
+	}
+	if err := resources.validateForDeletion(ctx, networkingClient); err != nil {
+		return util.DetermineError(err, helper.KnownCodes)
+	}
+
+	// Remove the FIP first while its association can still be validated against
+	// the instance. Subsequent retries may find the instance already deleted.
+	if resources.floatingIP != nil {
+		log.Info("Deleting bastion floating IP", "id", resources.floatingIP.ID)
+	}
+	err = removePublicIPAddress(ctx, networkingClient, resources.floatingIP)
 	if err != nil {
 		return util.DetermineError(fmt.Errorf("failed to remove public ip address: %w", err), helper.KnownCodes)
 	}
 
-	deleted, err := isInstanceDeleted(ctx, computeClient, opts)
+	if resources.instance != nil {
+		log.Info("Deleting bastion instance", "id", resources.instance.ID)
+	}
+	err = removeBastionInstance(ctx, computeClient, resources.instance)
 	if err != nil {
-		return util.DetermineError(fmt.Errorf("failed to check for bastion instance: %w", err), helper.KnownCodes)
+		return util.DetermineError(fmt.Errorf("failed to remove bastion instance: %w", err), helper.KnownCodes)
 	}
 
-	if !deleted {
-		return &ctrlerror.RequeueAfterError{
-			RequeueAfter: 10 * time.Second,
-			Cause:        errors.New("bastion instance is still deleting"),
+	if resources.instance != nil {
+		instance, err := computeClient.GetServer(ctx, resources.instance.ID)
+		if err != nil {
+			return util.DetermineError(fmt.Errorf("failed to check for bastion instance: %w", err), helper.KnownCodes)
+		}
+		if instance != nil {
+			return &ctrlerror.RequeueAfterError{
+				RequeueAfter: 10 * time.Second,
+				Cause:        errors.New("bastion instance is still deleting"),
+			}
 		}
 	}
 
 	// The ssh ingress rule for the bastion in the worker node security group was also deleted once the bastion security group was removed. Therefore, there's no need to manage its deletion.
-	return util.DetermineError(removeSecurityGroup(ctx, networkingClient, opts), helper.KnownCodes)
+	if resources.securityGroup != nil {
+		log.Info("Deleting bastion security group", "id", resources.securityGroup.ID)
+	}
+	return util.DetermineError(removeSecurityGroup(ctx, networkingClient, resources.securityGroup), helper.KnownCodes)
 }
 
 func (a *actuator) ForceDelete(_ context.Context, _ logr.Logger, _ *extensionsv1alpha1.Bastion, _ *controller.Cluster) error {
 	return nil
 }
 
-func removeBastionInstance(ctx context.Context, client openstackclient.Compute, opts BaseOptions) error {
-	instances, err := findBastionInstances(ctx, client, opts.BastionInstanceName)
-	if openstackclient.IgnoreNotFoundError(err) != nil {
-		return err
-	}
-
-	if len(instances) == 0 {
+func removeBastionInstance(ctx context.Context, client openstackclient.Compute, instance *servers.Server) error {
+	if instance == nil {
 		return nil
 	}
-
-	err = deleteBastionInstance(ctx, client, instances[0].ID)
-	if err != nil {
+	if err := openstackclient.IgnoreNotFoundError(deleteBastionInstance(ctx, client, instance.ID)); err != nil {
 		return fmt.Errorf("failed to terminate bastion instance: %w", err)
 	}
-
-	opts.Logr.Info("Instance removed", "instance", opts.BastionInstanceName)
 	return nil
 }
 
-func removePublicIPAddress(ctx context.Context, client openstackclient.Networking, opts BaseOptions) error {
-	fips, err := client.GetFipByName(ctx, opts.BastionInstanceName)
-	if err != nil {
-		return err
-	}
-
-	if len(fips) == 0 {
+func removePublicIPAddress(ctx context.Context, client openstackclient.Networking, fip *floatingips.FloatingIP) error {
+	if fip == nil {
 		return nil
 	}
-
-	opts.Logr.Info("Deleting Public IP", "public IP ID", fips[0].ID)
-	err = client.DeleteFloatingIP(ctx, fips[0].ID)
-	if err != nil {
+	if err := openstackclient.IgnoreNotFoundError(client.DeleteFloatingIP(ctx, fip.ID)); err != nil {
 		return fmt.Errorf("failed to terminate bastion Public IP: %w", err)
 	}
-	opts.Logr.Info("Public IP removed", "public IP ID", fips[0].ID)
-
 	return nil
 }
 
-func removeSecurityGroup(ctx context.Context, client openstackclient.Networking, opts BaseOptions) error {
-	bastionSecurityGroups, err := client.GetSecurityGroupByName(ctx, opts.SecurityGroup)
-	if err != nil {
-		return err
-	}
-
-	if len(bastionSecurityGroups) == 0 {
+func removeSecurityGroup(ctx context.Context, client openstackclient.Networking, group *groups.SecGroup) error {
+	if group == nil {
 		return nil
 	}
-
-	opts.Logr.Info("Deleting Bastion Security Group", "security group ID", bastionSecurityGroups[0].ID)
-	return client.DeleteSecurityGroup(ctx, bastionSecurityGroups[0].ID)
-}
-
-func isInstanceDeleted(ctx context.Context, client openstackclient.Compute, opts BaseOptions) (bool, error) {
-	instances, err := findBastionInstances(ctx, client, opts.BastionInstanceName)
-	if openstackclient.IgnoreNotFoundError(err) != nil {
-		return false, err
-	}
-
-	if len(instances) == 0 {
-		return true, err
-	}
-
-	return false, err
+	return openstackclient.IgnoreNotFoundError(client.DeleteSecurityGroup(ctx, group.ID))
 }

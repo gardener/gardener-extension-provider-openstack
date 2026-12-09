@@ -769,10 +769,10 @@ func verifyDeletion(name string) {
 
 func verifyCreation(options bastionctrl.Options) {
 	By("checkSecurityGroupExists")
-	sGroups, err := networkClient.GetSecurityGroupByName(ctx, options.SecurityGroup)
+	sGroups, err := networkClient.GetSecurityGroupByName(ctx, options.SecurityGroupName)
 	Expect(err).To(Succeed())
 	Expect(sGroups).ToNot(BeEmpty())
-	Expect(sGroups[0].Description).To(Equal(options.SecurityGroup))
+	Expect(sGroups[0].Description).To(Equal(options.SecurityGroupName))
 
 	By("checkNSGExists")
 	securityRuleName := bastionctrl.IngressAllowSSH(options, "", "", "", "").Description

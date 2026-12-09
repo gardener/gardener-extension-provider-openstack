@@ -214,6 +214,7 @@ var _ = Describe("Bastion resource discovery and associations", func() {
 			It("should allow a new FIP association with a bastion port on another subnet in the shoot network", func() {
 				port.FixedIPs[0].SubnetID = "another-subnet-in-the-same-network"
 				networking.EXPECT().GetInstancePorts(ctx, instance.ID).Return([]ports.Port{port}, nil)
+				networking.EXPECT().GetFloatingIP(ctx, floatingips.ListOpts{ID: fip.ID}).Return(fip, nil)
 				networking.EXPECT().UpdateFIPWithPort(ctx, fip.ID, port.ID).Return(nil)
 				Expect(ensureAssociateFIPWithInstance(ctx, networking, instance, fip, group.ID, infra.Networks.ID)).To(Succeed())
 			})
@@ -235,6 +236,7 @@ var _ = Describe("Bastion resource discovery and associations", func() {
 					instancePorts = []ports.Port{port, other}
 				}
 				networking.EXPECT().GetInstancePorts(ctx, instance.ID).Return(instancePorts, nil)
+				networking.EXPECT().GetFloatingIP(ctx, floatingips.ListOpts{ID: fip.ID}).Return(fip, nil)
 				Expect(ensureAssociateFIPWithInstance(ctx, networking, instance, fip, group.ID, infra.Networks.ID)).To(Succeed())
 			}, Entry("target first", true), Entry("target second", false))
 
@@ -260,6 +262,7 @@ var _ = Describe("Bastion resource discovery and associations", func() {
 					fip.FixedIP = "10.0.0.3"
 				}
 				networking.EXPECT().GetInstancePorts(ctx, instance.ID).Return([]ports.Port{other, port}, nil)
+				networking.EXPECT().GetFloatingIP(ctx, floatingips.ListOpts{ID: fip.ID}).Return(fip, nil)
 				Expect(ensureAssociateFIPWithInstance(ctx, networking, instance, fip, group.ID, infra.Networks.ID)).To(MatchError(ContainSubstring(message)))
 			},
 				Entry("missing target", "missing", "cannot validate association of floating IP"),
@@ -275,6 +278,7 @@ var _ = Describe("Bastion resource discovery and associations", func() {
 				port.FixedIPs = append(port.FixedIPs, ports.IP{SubnetID: "other", IPAddress: "10.0.1.2"}, ports.IP{SubnetID: "ipv6", IPAddress: "2001:db8::1"})
 				fip.PortID, fip.FixedIP = port.ID, fixedIP
 				networking.EXPECT().GetInstancePorts(ctx, instance.ID).Return([]ports.Port{port}, nil)
+				networking.EXPECT().GetFloatingIP(ctx, floatingips.ListOpts{ID: fip.ID}).Return(fip, nil)
 				err := ensureAssociateFIPWithInstance(ctx, networking, instance, fip, group.ID, infra.Networks.ID)
 				if valid {
 					Expect(err).NotTo(HaveOccurred())
@@ -286,6 +290,7 @@ var _ = Describe("Bastion resource discovery and associations", func() {
 			It("should allow a new FIP association with a dual-stack port with one IPv4 address", func() {
 				port.FixedIPs = append(port.FixedIPs, ports.IP{SubnetID: "ipv6", IPAddress: "2001:db8::1"})
 				networking.EXPECT().GetInstancePorts(ctx, instance.ID).Return([]ports.Port{port}, nil)
+				networking.EXPECT().GetFloatingIP(ctx, floatingips.ListOpts{ID: fip.ID}).Return(fip, nil)
 				networking.EXPECT().UpdateFIPWithPort(ctx, fip.ID, port.ID).Return(nil)
 				Expect(ensureAssociateFIPWithInstance(ctx, networking, instance, fip, group.ID, infra.Networks.ID)).To(Succeed())
 			})
@@ -338,6 +343,7 @@ var _ = Describe("Bastion resource discovery and associations", func() {
 			other := port
 			other.ID, other.NetworkID = "other", "other-network"
 			networking.EXPECT().GetInstancePorts(ctx, instance.ID).Return([]ports.Port{other, port}, nil)
+			networking.EXPECT().GetFloatingIP(ctx, floatingips.ListOpts{ID: fip.ID}).Return(fip, nil)
 			networking.EXPECT().UpdateFIPWithPort(ctx, fip.ID, port.ID).Return(nil)
 			Expect(ensureAssociateFIPWithInstance(ctx, networking, instance, fip, group.ID, infra.Networks.ID)).To(Succeed())
 		})
@@ -345,8 +351,74 @@ var _ = Describe("Bastion resource discovery and associations", func() {
 		It("should reject a new FIP association with a stopped port", func() {
 			port.Status = "DOWN"
 			networking.EXPECT().GetInstancePorts(ctx, instance.ID).Return([]ports.Port{port}, nil)
+			networking.EXPECT().GetFloatingIP(ctx, floatingips.ListOpts{ID: fip.ID}).Return(fip, nil)
 			Expect(ensureAssociateFIPWithInstance(ctx, networking, instance, fip, group.ID, infra.Networks.ID)).To(MatchError(`bastion instance "instance" and its port must be active`))
 		})
+
+		DescribeTable("should use the refreshed FIP association instead of the discovery snapshot", func(target, status string) {
+			current := fip
+			current.PortID, current.Status = target, status
+			if target != "" {
+				current.FixedIP = port.FixedIPs[0].IPAddress
+			}
+			gomock.InOrder(
+				networking.EXPECT().GetInstancePorts(ctx, instance.ID).Return([]ports.Port{port}, nil),
+				networking.EXPECT().GetFloatingIP(ctx, floatingips.ListOpts{ID: fip.ID}).Return(current, nil),
+			)
+			if target == "" {
+				networking.EXPECT().UpdateFIPWithPort(ctx, fip.ID, port.ID).Return(nil)
+			}
+			err := ensureAssociateFIPWithInstance(ctx, networking, instance, fip, group.ID, infra.Networks.ID)
+			if target == "other-port" {
+				Expect(err).To(MatchError(ContainSubstring("cannot validate association")))
+			} else {
+				Expect(err).NotTo(HaveOccurred())
+			}
+		}, Entry("attached elsewhere during provisioning", "other-port", "ACTIVE"),
+			Entry("already attached to the bastion", "port", "ACTIVE"),
+			Entry("still detached and active", "", "ACTIVE"),
+			Entry("still detached and down", "", "DOWN"))
+
+		DescribeTable("should fail closed if the FIP cannot be refreshed or revalidated", func(invalid, message string) {
+			current := fip
+			var lookupErr error
+			switch invalid {
+			case "missing-id":
+				fip.ID = ""
+			case "missing":
+				current = floatingips.FloatingIP{}
+			case "different-id":
+				current.ID = "other-fip"
+			case "lookup":
+				lookupErr = errors.New("lookup failed")
+			case "project":
+				current.ProjectID = "other-project"
+			case "description":
+				current.Description = "other-bastion"
+			case "network":
+				current.FloatingNetworkID = "other-network"
+			case "status":
+				current.Status = "ERROR"
+			case "associated-down":
+				current.Status, current.PortID, current.FixedIP = "DOWN", port.ID, port.FixedIPs[0].IPAddress
+			case "fixed-ip":
+				current.PortID, current.FixedIP = port.ID, "10.0.0.99"
+			}
+			networking.EXPECT().GetInstancePorts(ctx, instance.ID).Return([]ports.Port{port}, nil)
+			if fip.ID != "" {
+				networking.EXPECT().GetFloatingIP(ctx, floatingips.ListOpts{ID: fip.ID}).Return(current, lookupErr)
+			}
+			Expect(ensureAssociateFIPWithInstance(ctx, networking, instance, fip, group.ID, infra.Networks.ID)).To(MatchError(ContainSubstring(message)))
+		}, Entry("missing input ID does not trigger an unfiltered list", "missing-id", "without an ID"),
+			Entry("deleted FIP", "missing", "not found when refreshing"),
+			Entry("unexpected ID", "different-id", "not found when refreshing"),
+			Entry("lookup failure", "lookup", "lookup failed"),
+			Entry("changed project", "project", "authenticated project"),
+			Entry("changed description", "description", "changed during provisioning"),
+			Entry("changed network", "network", "changed during provisioning"),
+			Entry("error state", "status", "not ready for use"),
+			Entry("associated but down", "associated-down", "not ready for use"),
+			Entry("invalid fixed IP", "fixed-ip", "intended bastion port and fixed IP"))
 	})
 
 	Describe("Deletion validation", func() {
@@ -518,6 +590,7 @@ var _ = Describe("Bastion resource discovery and associations", func() {
 			networking.EXPECT().GetSecurityGroupByName(ctx, opts.SecurityGroupName).Return([]groups.SecGroup{group}, nil)
 			networking.EXPECT().GetFipByName(ctx, opts.BastionInstanceName).Return([]floatingips.FloatingIP{fip}, nil)
 			networking.EXPECT().GetInstancePorts(ctx, instance.ID).Return([]ports.Port{port}, nil).Times(2)
+			networking.EXPECT().GetFloatingIP(ctx, floatingips.ListOpts{ID: fip.ID}).Return(fip, nil)
 			networking.EXPECT().ListRules(ctx, rules.ListOpts{SecGroupID: group.ID}).Return(nil, nil)
 			networking.EXPECT().CreateRule(ctx, gomock.Any()).Return(&rules.SecGroupRule{}, nil).Times(3)
 			Expect(a.Reconcile(ctx, logf.Log, bastion, cluster)).To(Succeed())
@@ -526,19 +599,28 @@ var _ = Describe("Bastion resource discovery and associations", func() {
 			Expect(stored.Status.Ingress.IP).To(Equal(fip.FloatingIP))
 		})
 
-		It("should revalidate ports before changing security group rules", func() {
+		DescribeTable("should revalidate ports and the FIP before granting access", func(changedFIP bool) {
 			changedPort := port
 			changedPort.SecurityGroups = []string{"other-group"}
+			currentFIP := fip
+			message := "does not use bastion security group"
+			if changedFIP {
+				changedPort = port
+				currentFIP.PortID = "other-port"
+				message = "cannot validate association"
+			}
 			compute.EXPECT().FindServersByName(ctx, gomock.Any()).Return([]servers.Server{instance}, nil)
 			networking.EXPECT().GetSecurityGroupByName(ctx, opts.SecurityGroupName).Return([]groups.SecGroup{group}, nil)
 			networking.EXPECT().GetFipByName(ctx, opts.BastionInstanceName).Return([]floatingips.FloatingIP{fip}, nil)
 			gomock.InOrder(
 				networking.EXPECT().GetInstancePorts(ctx, instance.ID).Return([]ports.Port{port}, nil),
+				networking.EXPECT().ListRules(ctx, rules.ListOpts{SecGroupID: group.ID}).Return(nil, nil),
 				networking.EXPECT().GetInstancePorts(ctx, instance.ID).Return([]ports.Port{changedPort}, nil),
+				networking.EXPECT().GetFloatingIP(ctx, floatingips.ListOpts{ID: fip.ID}).Return(currentFIP, nil),
 			)
-			Expect(a.Reconcile(ctx, logf.Log, bastion, cluster)).To(MatchError(ContainSubstring("does not use bastion security group")))
+			Expect(a.Reconcile(ctx, logf.Log, bastion, cluster)).To(MatchError(ContainSubstring(message)))
 			Expect(bastion.Status.Ingress).To(BeNil())
-		})
+		}, Entry("changed port", false), Entry("changed FIP", true))
 
 		DescribeTable("should reject an ambiguous new FIP association before any cloud mutation", func(fipExists bool) {
 			port.FixedIPs = append(port.FixedIPs, ports.IP{SubnetID: "other", IPAddress: "10.0.1.2"})
@@ -555,7 +637,7 @@ var _ = Describe("Bastion resource discovery and associations", func() {
 			Expect(bastion.Status.Ingress).To(BeNil())
 		}, Entry("existing unassociated FIP", true), Entry("FIP not yet created", false))
 
-		DescribeTable("should validate provisioned ports before associating the FIP or granting access", func(groupExists, validPort bool) {
+		DescribeTable("should restrict egress before boot and validate association before granting access", func(groupExists, validPort, associationFails bool) {
 			fip.PortID, fip.FixedIP, fip.Status = "", "", "DOWN"
 			compute.EXPECT().FindServersByName(ctx, gomock.Any()).Return(nil, nil)
 			var existingGroups []groups.SecGroup
@@ -567,12 +649,20 @@ var _ = Describe("Bastion resource discovery and associations", func() {
 			if !groupExists {
 				networking.EXPECT().CreateSecurityGroup(ctx, groups.CreateOpts{Name: opts.SecurityGroupName, Description: opts.SecurityGroupName}).Return(&group, nil)
 			}
-			compute.EXPECT().FindFlavorID(ctx, opts.MachineType).Return("flavor", nil)
-			compute.EXPECT().CreateServer(ctx, servers.CreateOpts{Name: opts.BastionInstanceName, FlavorRef: "flavor", ImageRef: opts.ImageID, SecurityGroups: []string{opts.SecurityGroupName}, Networks: []servers.Network{{UUID: "network"}}, UserData: opts.UserData}).Return(&servers.Server{ID: instance.ID}, nil)
+			gomock.InOrder(
+				networking.EXPECT().ListRules(ctx, rules.ListOpts{SecGroupID: group.ID}).Return([]rules.SecGroupRule{
+					{ID: "default-egress-v4", Direction: "egress", EtherType: "IPv4", SecGroupID: group.ID},
+					{ID: "default-egress-v6", Direction: "egress", EtherType: "IPv6", SecGroupID: group.ID},
+				}, nil),
+				networking.EXPECT().DeleteRule(ctx, "default-egress-v4").Return(nil),
+				networking.EXPECT().DeleteRule(ctx, "default-egress-v6").Return(nil),
+				compute.EXPECT().FindFlavorID(ctx, opts.MachineType).Return("flavor", nil),
+				compute.EXPECT().CreateServer(ctx, servers.CreateOpts{Name: opts.BastionInstanceName, FlavorRef: "flavor", ImageRef: opts.ImageID, SecurityGroups: []string{opts.SecurityGroupName}, Networks: []servers.Network{{UUID: "network"}}, UserData: opts.UserData}).Return(&servers.Server{ID: instance.ID}, nil),
+			)
 			compute.EXPECT().GetServer(ctx, instance.ID).Return(&instance, nil)
 			networking.EXPECT().GetRouterByID(ctx, "router").Return(&routers.Router{ID: "router", Status: "ACTIVE", GatewayInfo: routers.GatewayInfo{ExternalFixedIPs: []routers.ExternalFixedIP{{SubnetID: "external-subnet", IPAddress: "203.0.113.2"}}}}, nil)
 			networking.EXPECT().CreateFloatingIP(ctx, floatingips.CreateOpts{Description: opts.BastionInstanceName, FloatingNetworkID: "external", SubnetID: "external-subnet"}).Return(&fip, nil)
-			networking.EXPECT().GetFloatingIP(ctx, floatingips.ListOpts{ID: fip.ID}).Return(fip, nil)
+			networking.EXPECT().GetFloatingIP(ctx, floatingips.ListOpts{ID: fip.ID}).Return(fip, nil).Times(2)
 			if !validPort {
 				port.SecurityGroups = []string{"other-group"}
 			}
@@ -582,17 +672,73 @@ var _ = Describe("Bastion resource discovery and associations", func() {
 				Expect(bastion.Status.Ingress).To(BeNil())
 				return
 			}
-			networking.EXPECT().UpdateFIPWithPort(ctx, fip.ID, port.ID).Return(nil)
-			networking.EXPECT().ListRules(ctx, rules.ListOpts{SecGroupID: group.ID}).Return(nil, nil)
-			networking.EXPECT().CreateRule(ctx, gomock.Any()).Return(&rules.SecGroupRule{}, nil).Times(3)
+			if associationFails {
+				associationErr := errors.New("association failed")
+				networking.EXPECT().UpdateFIPWithPort(ctx, fip.ID, port.ID).Return(associationErr)
+				Expect(a.Reconcile(ctx, logf.Log, bastion, cluster)).To(MatchError(ContainSubstring(associationErr.Error())))
+				Expect(bastion.Status.Ingress).To(BeNil())
+				return
+			}
+			gomock.InOrder(
+				networking.EXPECT().UpdateFIPWithPort(ctx, fip.ID, port.ID).Return(nil),
+				networking.EXPECT().CreateRule(ctx, gomock.Any()).Return(&rules.SecGroupRule{}, nil).Times(3),
+			)
 			Expect(a.Reconcile(ctx, logf.Log, bastion, cluster)).To(Succeed())
 			Expect(bastion.Status.Ingress.IP).To(Equal(fip.FloatingIP))
 		},
-			Entry("fresh creation", false, true),
-			Entry("interrupted creation after SG creation", true, true),
-			Entry("invalid new port with a new SG", false, false),
-			Entry("invalid new port with an existing SG", true, false),
+			Entry("fresh creation", false, true, false),
+			Entry("interrupted creation after SG creation", true, true, false),
+			Entry("invalid new port with a new SG", false, false, false),
+			Entry("invalid new port with an existing SG", true, false, false),
+			Entry("failed association does not grant access", false, true, true),
 		)
+
+		It("should revoke obsolete ingress even when FIP allocation fails", func() {
+			bastion.Spec.Ingress[0].IPBlock.CIDR = "10.1.0.0/16"
+			allocationErr := errors.New("floating IP quota exceeded")
+			gomock.InOrder(
+				compute.EXPECT().FindServersByName(ctx, gomock.Any()).Return([]servers.Server{instance}, nil),
+				networking.EXPECT().GetSecurityGroupByName(ctx, opts.SecurityGroupName).Return([]groups.SecGroup{group}, nil),
+				networking.EXPECT().GetFipByName(ctx, opts.BastionInstanceName).Return(nil, nil),
+				networking.EXPECT().GetInstancePorts(ctx, instance.ID).Return([]ports.Port{port}, nil),
+				networking.EXPECT().ListRules(ctx, rules.ListOpts{SecGroupID: group.ID}).Return([]rules.SecGroupRule{{
+					ID: "old-ingress", Direction: "ingress", EtherType: "IPv4", Protocol: "tcp", PortRangeMin: 22, PortRangeMax: 22,
+					SecGroupID: group.ID, RemoteIPPrefix: "10.0.0.0/8", Description: ingressAllowSSHResourceName(opts.BastionInstanceName),
+				}}, nil),
+				networking.EXPECT().DeleteRule(ctx, "old-ingress").Return(nil),
+				networking.EXPECT().GetRouterByID(ctx, "router").Return(&routers.Router{ID: "router", Status: "ACTIVE", GatewayInfo: routers.GatewayInfo{ExternalFixedIPs: []routers.ExternalFixedIP{{SubnetID: "external-subnet", IPAddress: "203.0.113.2"}}}}, nil),
+				networking.EXPECT().CreateFloatingIP(ctx, gomock.Any()).Return(nil, allocationErr),
+			)
+			Expect(a.Reconcile(ctx, logf.Log, bastion, cluster)).To(MatchError(ContainSubstring(allocationErr.Error())))
+			Expect(bastion.Status.Ingress).To(BeNil())
+		})
+
+		DescribeTable("should delete a detached bastion without IPv4 fixed addresses", func(fixedIPs []ports.IP, fipRemaining bool) {
+			port.FixedIPs = fixedIPs
+			fip.PortID, fip.FixedIP = "", ""
+			var fips []floatingips.FloatingIP
+			if fipRemaining {
+				fips = []floatingips.FloatingIP{fip}
+			}
+			gomock.InOrder(
+				compute.EXPECT().FindServersByName(ctx, gomock.Any()).Return([]servers.Server{instance}, nil),
+				networking.EXPECT().GetSecurityGroupByName(ctx, opts.SecurityGroupName).Return([]groups.SecGroup{group}, nil),
+				networking.EXPECT().GetFipByName(ctx, opts.BastionInstanceName).Return(fips, nil),
+				networking.EXPECT().GetInstancePorts(ctx, instance.ID).Return([]ports.Port{port}, nil),
+			)
+			if fipRemaining {
+				networking.EXPECT().DeleteFloatingIP(ctx, fip.ID).Return(nil)
+			}
+			gomock.InOrder(
+				compute.EXPECT().DeleteServer(ctx, instance.ID).Return(nil),
+				compute.EXPECT().GetServer(ctx, instance.ID).Return(nil, nil),
+				networking.EXPECT().DeleteSecurityGroup(ctx, group.ID).Return(nil),
+			)
+			Expect(a.Delete(ctx, logf.Log, bastion, cluster)).To(Succeed())
+		}, Entry("IPv6 only with detached FIP", []ports.IP{{IPAddress: "2001:db8::1"}}, true),
+			Entry("IPv6 only without FIP", []ports.IP{{IPAddress: "2001:db8::1"}}, false),
+			Entry("no addresses with detached FIP", []ports.IP(nil), true),
+			Entry("no addresses without FIP", []ports.IP(nil), false))
 
 		DescribeTable("should finish cleanup after the instance and floating IP are gone", func(groupRemaining bool) {
 			compute.EXPECT().FindServersByName(ctx, gomock.Any()).Return(nil, nil)

@@ -83,6 +83,7 @@ func selectNewFIPPort(instancePorts []ports.Port, instance servers.Server, secur
 	if err != nil {
 		return ports.Port{}, err
 	}
+	candidates = slices.DeleteFunc(candidates, func(port ports.Port) bool { return ipv4FixedIPCount(port) == 0 })
 	if len(candidates) != 1 {
 		return ports.Port{}, fmt.Errorf("expected one bastion port for instance %q on the expected network and security group, got %d", instance.ID, len(candidates))
 	}
@@ -119,9 +120,7 @@ func matchingBastionPorts(instancePorts []ports.Port, instance servers.Server, s
 		if err := validateProject("port", port.ID, port.TenantID, port.ProjectID, instance.TenantID); err != nil {
 			return nil, err
 		}
-		if ipv4FixedIPCount(port) > 0 {
-			candidates = append(candidates, port)
-		}
+		candidates = append(candidates, port)
 	}
 	return candidates, nil
 }

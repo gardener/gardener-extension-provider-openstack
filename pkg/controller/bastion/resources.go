@@ -132,7 +132,7 @@ func validateProject(kind, id, tenantID, projectID, expected string) error {
 //     the port associated with the FIP or finds an unambiguous port for a new association.
 //
 // This is preflight validation only. Ports are fetched and validated again after
-// provisioning, when the selected port is used and readiness is checked.
+// provisioning, when the FIP is also refreshed and readiness is checked.
 func (r bastionResources) validateForReconcile(ctx context.Context, client openstackclient.Networking, infraStatus *openstackapi.InfrastructureStatus) error {
 	if infraStatus == nil {
 		return fmt.Errorf("infrastructure status is required for bastion reconciliation")
@@ -171,7 +171,7 @@ func (r bastionResources) validateForReconcile(ctx context.Context, client opens
 //   - An instance without ports is allowed if no FIP association remains.
 //   - Otherwise, the bastion SG must exist. An associated FIP must reference a
 //     valid instance port and IPv4 fixed IP; without an association, at least one
-//     port must match the instance, compute owner, SG, project, and have an IPv4 IP.
+//     port must match the instance, compute owner, SG, and project.
 //
 // No infrastructure-network or readiness checks: interrupted cleanup and failed
 // VMs must remain deletable. Multiple matching ports/IPs are allowed.

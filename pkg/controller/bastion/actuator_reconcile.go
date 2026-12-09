@@ -131,6 +131,13 @@ func (a *actuator) Reconcile(ctx context.Context, log logr.Logger, bastion *exte
 		return util.DetermineError(err, helper.KnownCodes)
 	}
 
+	// Revoke obsolete access and default egress before provisioning can fail or
+	// a new VM boots. Only grants depend on the final port/FIP validation.
+	rulesToAdd, err := prepareBastionSecurityGroupRules(ctx, networkingClient, bastion, opts, infraStatus, securityGroup.ID)
+	if err != nil {
+		return util.DetermineError(err, helper.KnownCodes)
+	}
+
 	instance, err := ensureComputeInstance(ctx, computeClient, infraStatus, opts, resources.instance)
 	if err != nil {
 		return util.DetermineError(err, helper.KnownCodes)
@@ -146,9 +153,7 @@ func (a *actuator) Reconcile(ctx context.Context, log logr.Logger, bastion *exte
 		return util.DetermineError(err, helper.KnownCodes)
 	}
 
-	// Keep rule updates after ensureAssociateFIPWithInstance: newly created
-	// instances also need port/FIP validation before we grant SSH access.
-	err = ensureBastionSecurityGroupRules(ctx, networkingClient, bastion, opts, infraStatus, securityGroup.ID)
+	err = ensureBastionSecurityGroupRules(ctx, networkingClient, opts, rulesToAdd)
 	if err != nil {
 		return util.DetermineError(err, helper.KnownCodes)
 	}
@@ -382,28 +387,50 @@ func ensureAssociateFIPWithInstance(ctx context.Context, networkClient openstack
 	if err != nil {
 		return err
 	}
-	instancePort, err := bastionPortForReconcile(instancePorts, instance, securityGroupID, networkID, &floatingIP)
+	// Provisioning may take minutes. Do not associate using the discovery snapshot.
+	if floatingIP.ID == "" {
+		return errors.New("cannot refresh a floating IP without an ID")
+	}
+	currentFIP, err := networkClient.GetFloatingIP(ctx, floatingips.ListOpts{ID: floatingIP.ID})
+	if err != nil {
+		return fmt.Errorf("failed to refresh floating IP %q: %w", floatingIP.ID, err)
+	}
+	if currentFIP.ID != floatingIP.ID {
+		return fmt.Errorf("floating IP %q not found when refreshing its association", floatingIP.ID)
+	}
+	if err := validateProject("floating IP", currentFIP.ID, currentFIP.TenantID, currentFIP.ProjectID, instance.TenantID); err != nil {
+		return err
+	}
+	if currentFIP.Description != floatingIP.Description || currentFIP.FloatingNetworkID != floatingIP.FloatingNetworkID {
+		return fmt.Errorf("floating IP %q description or floating network changed during provisioning", currentFIP.ID)
+	}
+	instancePort, err := bastionPortForReconcile(instancePorts, instance, securityGroupID, networkID, &currentFIP)
 	if err != nil {
 		return err
 	}
 	if instance.Status != "ACTIVE" || instancePort.Status != "ACTIVE" {
 		return fmt.Errorf("bastion instance %q and its port must be active", instance.ID)
 	}
-	if floatingIP.PortID != "" {
+	if currentFIP.Status != "ACTIVE" && (currentFIP.Status != "DOWN" || currentFIP.PortID != "") {
+		return fmt.Errorf("floating IP %q is not ready for use: status %q, port ID %q", currentFIP.ID, currentFIP.Status, currentFIP.PortID)
+	}
+	if currentFIP.PortID != "" {
 		return nil
 	}
-	return networkClient.UpdateFIPWithPort(ctx, floatingIP.ID, instancePort.ID)
+	return networkClient.UpdateFIPWithPort(ctx, currentFIP.ID, instancePort.ID)
 }
 
-func ensureBastionSecurityGroupRules(ctx context.Context, client openstackclient.Networking, bastion *extensionsv1alpha1.Bastion, opts Options, infraStatus *openstackapi.InfrastructureStatus, bastionSecGroupID string) error {
+// prepareBastionSecurityGroupRules revokes unwanted rules and returns the grants
+// to apply only after the final port/FIP validation and association succeed.
+func prepareBastionSecurityGroupRules(ctx context.Context, client openstackclient.Networking, bastion *extensionsv1alpha1.Bastion, opts Options, infraStatus *openstackapi.InfrastructureStatus, bastionSecGroupID string) ([]rules.CreateOpts, error) {
 	ingressPermissions, err := ingressPermissions(bastion)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// The assumption is that the shoot only has one security group
 	if len(infraStatus.SecurityGroups) == 0 {
-		return errors.New("shoot security groups not found")
+		return nil, errors.New("shoot security groups not found")
 	}
 
 	// apply security rules in bastion security group
@@ -417,28 +444,31 @@ func ensureBastionSecurityGroupRules(ctx context.Context, client openstackclient
 
 	currentRules, err := client.ListRules(ctx, rules.ListOpts{SecGroupID: bastionSecGroupID})
 	if err != nil {
-		return fmt.Errorf("failed to list rules: %w", err)
+		return nil, fmt.Errorf("failed to list rules: %w", err)
 	}
 
 	rulesToAdd, rulesToDelete := rulesSymmetricDifference(wantedRules, currentRules)
-
-	for _, rule := range rulesToAdd {
-		opts.Logr.Info("Creating security group rule", "rule", rule.Description)
-		if err := createSecurityGroupRuleIfNotExist(ctx, opts.Logr, client, rule); err != nil {
-			return fmt.Errorf("failed to add security group rule %s: %w", rule.Description, err)
-		}
-	}
 
 	for _, rule := range rulesToDelete {
 		if err := client.DeleteRule(ctx, rule.ID); err != nil {
 			if openstackclient.IsNotFoundError(err) {
 				continue
 			}
-			return fmt.Errorf("failed to delete security group rule %s (%s): %w", rule.Description, rule.ID, err)
+			return nil, fmt.Errorf("failed to delete security group rule %s (%s): %w", rule.Description, rule.ID, err)
 		}
 		opts.Logr.Info("Unwanted security group rule deleted", "rule", rule.Description, "ruleID", rule.ID)
 	}
 
+	return rulesToAdd, nil
+}
+
+func ensureBastionSecurityGroupRules(ctx context.Context, client openstackclient.Networking, opts Options, rulesToAdd []rules.CreateOpts) error {
+	for _, rule := range rulesToAdd {
+		opts.Logr.Info("Creating security group rule", "rule", rule.Description)
+		if err := createSecurityGroupRuleIfNotExist(ctx, opts.Logr, client, rule); err != nil {
+			return fmt.Errorf("failed to add security group rule %s: %w", rule.Description, err)
+		}
+	}
 	return nil
 }
 

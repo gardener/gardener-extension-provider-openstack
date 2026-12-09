@@ -469,7 +469,8 @@ The featuregate `NewWorkerPoolHash` has no impact on the hash calculation for no
 
 ## Troubleshooting Bastion Operations
 
-Bastion reconciliation or deletion reports an error if matching OpenStack resources are ambiguous or their project, network or port associations do not match expectations.
+Bastion reconciliation or deletion reports an error if matching OpenStack resources are ambiguous or their project ownership or surviving port associations do not match expectations.
+Reconciliation additionally checks the shoot network and the floating IP's external network against infrastructure status. Deletion does not require infrastructure status or check these networks, so interrupted cleanup can proceed after infrastructure information is gone.
 The controller does not choose an arbitrary resource or redirect a floating IP from an unexpected port.
 
 When an operation is blocked by such an error:

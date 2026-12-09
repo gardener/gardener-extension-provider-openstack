@@ -1,4 +1,4 @@
-{{- if .Values.monitoring.createClusterFilters -}}
+{{- if and .Values.monitoring.createClusterFilters (not (include "runtimeCluster.enabled" .)) -}}
 apiVersion: fluentbit.fluent.io/v1alpha2
 kind: ClusterFilter
 metadata:

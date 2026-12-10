@@ -469,7 +469,7 @@ The featuregate `NewWorkerPoolHash` has no impact on the hash calculation for no
 
 ## `BackupBucketConfig`
 
-The etcd backups of a `Seed` are stored in an object storage bucket that this extension manages via the Swift API of the OpenStack installation's object storage service.
+The etcd backups of the `Shoot` clusters hosted on a `Seed` are stored in an object storage bucket that this extension manages via the Swift API of the OpenStack installation's object storage service.
 The extension finds the object storage endpoint by looking up the service type `object-store` in the Keystone service catalog.
 
 Some OpenStack installations register their Swift-compatible object storage API under a different service type, e.g., when it is provided by the Ceph RADOS Gateway (RGW) as `object-store-ceph`.

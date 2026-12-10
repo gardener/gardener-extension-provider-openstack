@@ -15,6 +15,7 @@ import (
 
 	"github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack/helper"
 	openstackvalidation "github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack/validation"
+	"github.com/gardener/gardener-extension-provider-openstack/pkg/openstack"
 )
 
 // seedValidator validates create and update operations on seed resources,
@@ -41,7 +42,9 @@ func (b *seedValidator) validateSeed(seed *gardencore.Seed) field.ErrorList {
 	if seed.Spec.Backup != nil {
 		allErrs = append(allErrs, openstackvalidation.ValidateBackupBucketCredentialsRef(seed.Spec.Backup.CredentialsRef, field.NewPath("spec", "backup", "credentialsRef"))...)
 
-		if seed.Spec.Backup.ProviderConfig != nil {
+		// The backup provider is independent of the infrastructure provider of the seed, so the provider config is only
+		// interpreted as OpenStack backup bucket config if the backup is actually stored in OpenStack.
+		if seed.Spec.Backup.Provider == openstack.Type && seed.Spec.Backup.ProviderConfig != nil {
 			providerConfigPath := field.NewPath("spec", "backup", "providerConfig")
 			config, err := helper.BackupBucketConfigFromRawExtension(seed.Spec.Backup.ProviderConfig)
 			if err != nil {

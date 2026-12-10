@@ -45,7 +45,10 @@ var _ = Describe("Seed Validator", func() {
 		})
 
 		Context("backup provider config", func() {
-			var credentialsRef *corev1.ObjectReference
+			var (
+				credentialsRef            *corev1.ObjectReference
+				newSeedWithBackupProvider func(backupProvider, providerConfig string) *gardencore.Seed
+			)
 
 			BeforeEach(func() {
 				credentialsRef = &corev1.ObjectReference{
@@ -57,9 +60,13 @@ var _ = Describe("Seed Validator", func() {
 			})
 
 			newSeed := func(providerConfig string) *gardencore.Seed {
+				return newSeedWithBackupProvider("openstack", providerConfig)
+			}
+
+			newSeedWithBackupProvider = func(backupProvider, providerConfig string) *gardencore.Seed {
 				seed := &gardencore.Seed{
 					Spec: gardencore.SeedSpec{
-						Backup: &gardencore.Backup{CredentialsRef: credentialsRef},
+						Backup: &gardencore.Backup{Provider: backupProvider, CredentialsRef: credentialsRef},
 					},
 				}
 				if providerConfig != "" {
@@ -80,6 +87,17 @@ var _ = Describe("Seed Validator", func() {
 			It("should fail when an invalid service type is set", func() {
 				seed := newSeed(`{"apiVersion": "openstack.provider.extensions.gardener.cloud/v1alpha1", "kind": "BackupBucketConfig", "objectStorageServiceType": ""}`)
 				Expect(seedValidator.Validate(ctx, seed, nil)).To(MatchError(ContainSubstring("spec.backup.providerConfig.objectStorageServiceType")))
+			})
+
+			It("should not interpret the provider config of another backup provider", func() {
+				seed := newSeedWithBackupProvider("aws", `{"apiVersion": "aws.provider.extensions.gardener.cloud/v1alpha1", "kind": "BackupBucketConfig", "immutability": {"retentionType": "bucket", "retentionPeriod": "96h"}}`)
+				Expect(seedValidator.Validate(ctx, seed, nil)).To(Succeed())
+			})
+
+			It("should still validate the credentials reference of another backup provider", func() {
+				seed := newSeedWithBackupProvider("aws", "")
+				seed.Spec.Backup.CredentialsRef = &corev1.ObjectReference{APIVersion: "v1", Kind: "ConfigMap", Name: "cm", Namespace: "garden"}
+				Expect(seedValidator.Validate(ctx, seed, nil)).To(MatchError(ContainSubstring("spec.backup.credentialsRef")))
 			})
 
 			It("should fail when the provider config cannot be decoded", func() {

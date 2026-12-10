@@ -15,7 +15,10 @@ import (
 	"github.com/gophercloud/gophercloud/v2/openstack/objectstorage/v1/containers"
 	"github.com/gophercloud/gophercloud/v2/openstack/objectstorage/v1/objects"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack/helper"
 )
 
 // Start below Swift's default limit of 10000 objects to keep requests small.
@@ -23,13 +26,30 @@ import (
 const swiftBulkDeleteBatchSize = 1000
 
 // NewStorageClientFromSecretRef retrieves the openstack client from specified by the secret reference.
-func NewStorageClientFromSecretRef(ctx context.Context, c client.Client, secretRef corev1.SecretReference, region string) (Storage, error) {
+// Additional options (e.g. WithServiceType) are applied after the region.
+func NewStorageClientFromSecretRef(ctx context.Context, c client.Client, secretRef corev1.SecretReference, region string, opts ...Option) (Storage, error) {
 	base, err := NewOpenStackClientFromSecretRef(ctx, c, secretRef, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	return base.Storage(WithRegion(region))
+	return base.Storage(append([]Option{WithRegion(region)}, opts...)...)
+}
+
+// StorageOptionsFromProviderConfig returns the storage client options derived from the provider config of a
+// BackupBucket or BackupEntry (a BackupBucketConfig). If no provider config is given, no options are returned.
+func StorageOptionsFromProviderConfig(providerConfig *runtime.RawExtension) ([]Option, error) {
+	config, err := helper.BackupBucketConfigFromRawExtension(providerConfig)
+	if err != nil {
+		return nil, err
+	}
+
+	var opts []Option
+	if config.ObjectStorageServiceType != nil {
+		opts = append(opts, WithServiceType(*config.ObjectStorageServiceType))
+	}
+
+	return opts, nil
 }
 
 // DeleteObjectsWithPrefix deletes the blob objects with the specific <prefix> from <container>. If it does not exist,

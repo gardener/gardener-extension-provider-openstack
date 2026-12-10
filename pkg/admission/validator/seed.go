@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack/helper"
 	openstackvalidation "github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack/validation"
 )
 
@@ -39,6 +40,15 @@ func (b *seedValidator) validateSeed(seed *gardencore.Seed) field.ErrorList {
 	allErrs := field.ErrorList{}
 	if seed.Spec.Backup != nil {
 		allErrs = append(allErrs, openstackvalidation.ValidateBackupBucketCredentialsRef(seed.Spec.Backup.CredentialsRef, field.NewPath("spec", "backup", "credentialsRef"))...)
+
+		if seed.Spec.Backup.ProviderConfig != nil {
+			providerConfigPath := field.NewPath("spec", "backup", "providerConfig")
+			config, err := helper.BackupBucketConfigFromRawExtension(seed.Spec.Backup.ProviderConfig)
+			if err != nil {
+				return append(allErrs, field.Invalid(providerConfigPath, string(seed.Spec.Backup.ProviderConfig.Raw), err.Error()))
+			}
+			allErrs = append(allErrs, openstackvalidation.ValidateBackupBucketConfig(config, providerConfigPath)...)
+		}
 	}
 	return allErrs
 }

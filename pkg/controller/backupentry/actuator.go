@@ -34,11 +34,24 @@ func newActuator(mgr manager.Manager) genericactuator.BackupEntryDelegate {
 
 func (a *actuator) GetETCDSecretData(_ context.Context, _ logr.Logger, be *extensionsv1alpha1.BackupEntry, backupSecretData map[string][]byte) (map[string][]byte, error) {
 	backupSecretData[openstack.Region] = []byte(be.Spec.Region)
+
+	config, err := helper.BackupBucketConfigFromRawExtension(be.Spec.ProviderConfig)
+	if err != nil {
+		return nil, util.DetermineError(err, helper.KnownCodes)
+	}
+	if config.ObjectStorageServiceType != nil {
+		backupSecretData[openstack.ObjectStorageServiceType] = []byte(*config.ObjectStorageServiceType)
+	}
+
 	return backupSecretData, nil
 }
 
 func (a *actuator) Delete(ctx context.Context, _ logr.Logger, be *extensionsv1alpha1.BackupEntry) error {
-	openstackClient, err := openstackclient.NewStorageClientFromSecretRef(ctx, a.client, be.Spec.SecretRef, be.Spec.Region)
+	opts, err := openstackclient.StorageOptionsFromProviderConfig(be.Spec.ProviderConfig)
+	if err != nil {
+		return util.DetermineError(err, helper.KnownCodes)
+	}
+	openstackClient, err := openstackclient.NewStorageClientFromSecretRef(ctx, a.client, be.Spec.SecretRef, be.Spec.Region, opts...)
 	if err != nil {
 		return util.DetermineError(err, helper.KnownCodes)
 	}

@@ -61,6 +61,9 @@ const (
 	ApplicationCredentialSecret = "applicationCredentialSecret"
 	// Region is a constant for the key in a backup secret that holds the Openstack region.
 	Region = "region"
+	// ObjectStorageServiceType is a constant for the key in the etcd backup secret that holds the Keystone service
+	// type under which the Swift-compatible object storage API is registered.
+	ObjectStorageServiceType = "objectStorageServiceType"
 	// Insecure is a constant for the key in a cloud provider secret that configures whether the OpenStack client verifies the server's certificate.
 	Insecure = "insecure"
 	// CACert is a constant for the key in a cloud provider secret that configures the CA bundle used to verify the server's certificate.

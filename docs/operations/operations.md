@@ -467,6 +467,45 @@ with a few additions:
 
 The featuregate `NewWorkerPoolHash` has no impact on the hash calculation for now.
 
+## `BackupBucketConfig`
+
+The etcd backups of the `Shoot` clusters hosted on a `Seed` are stored in an object storage bucket that this extension manages via the Swift API of the OpenStack installation's object storage service.
+The extension finds the object storage endpoint by looking up the service type `object-store` in the Keystone service catalog.
+
+Some OpenStack installations register their Swift-compatible object storage API under a different service type, e.g., when it is provided by the Ceph RADOS Gateway (RGW) as `object-store-ceph`.
+On such installations the reconciliation of the `BackupBucket` fails with `No suitable endpoint could be found in the service catalog`.
+In this case the service type can be configured with a `BackupBucketConfig` in `.spec.backup.providerConfig` of the `Seed`:
+
+```yaml
+apiVersion: core.gardener.cloud/v1beta1
+kind: Seed
+metadata:
+  name: my-seed
+spec:
+  backup:
+    provider: openstack
+    region: europe-1
+    credentialsRef:
+      apiVersion: v1
+      kind: Secret
+      name: backup-credentials
+      namespace: garden
+    providerConfig:
+      apiVersion: openstack.provider.extensions.gardener.cloud/v1alpha1
+      kind: BackupBucketConfig
+      objectStorageServiceType: object-store-ceph
+```
+
+| Field | Description |
+|---|---|
+| `objectStorageServiceType` | Optional. The type under which the Swift-compatible object storage API is registered in the Keystone service catalog. Defaults to `object-store` if unset. Must consist of alphanumeric characters, `-`, `_` or `.`, and be at most 63 characters long. |
+
+The configuration is used by the extension to create and delete the bucket and to delete the backup entries.
+The configured service type is also passed to etcd-backup-restore as the `objectStorageServiceType` key of the etcd backup secret.
+
+> [!NOTE]
+> The `BackupBucket` is only usable end-to-end if etcd-backup-restore is also able to resolve the configured service type for its Swift API client.
+
 ## Profiling
 
 The controller exposes a [pprof](https://pkg.go.dev/net/http/pprof) endpoint on `127.0.0.1:8082` for runtime profiling. It binds to localhost only and is reachable exclusively via `kubectl port-forward`.

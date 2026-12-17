@@ -679,6 +679,17 @@ var _ = Describe("ValuesProvider", func() {
 			})))
 		})
 
+		It("should not fail if the CloudProfile has no providerConfig", func() {
+			clusterWithoutProfileConfig := *cluster
+			cloudProfileWithoutConfig := *cluster.CloudProfile
+			cloudProfileWithoutConfig.Spec.ProviderConfig = nil
+			clusterWithoutProfileConfig.CloudProfile = &cloudProfileWithoutConfig
+
+			values, err := vp.GetControlPlaneChartValues(ctx, cp, &clusterWithoutProfileConfig, fakeSecretsManager, checksums, false)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(values).To(HaveKey(openstack.CSIControllerName))
+		})
+
 		DescribeTable("topologyAwareRoutingEnabled value",
 			func(seedSettings *gardencorev1beta1.SeedSettings, shootControlPlane *gardencorev1beta1.ControlPlane) {
 				cluster.Seed = &gardencorev1beta1.Seed{

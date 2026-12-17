@@ -803,7 +803,7 @@ func getCSIControllerChartValues(
 	if userAgentHeaders != nil {
 		values["userAgentHeaders"] = userAgentHeaders
 	}
-	if cloudProfileConfig.AttacherReconcileSync != nil {
+	if cloudProfileConfig != nil && cloudProfileConfig.AttacherReconcileSync != nil {
 		// Render as a duration string (e.g. "1h0m0s"), matching the chart's string-style intervals.
 		values["attacherReconcileSync"] = cloudProfileConfig.AttacherReconcileSync.Duration.String()
 	}

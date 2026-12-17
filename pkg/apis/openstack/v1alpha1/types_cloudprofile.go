@@ -60,6 +60,13 @@ type CloudProfileConfig struct {
 	// NodeVolumeAttachLimit specifies how many volumes can be attached to a node.
 	// +optional
 	NodeVolumeAttachLimit *int32 `json:"nodeVolumeAttachLimit,omitempty"`
+	// AttacherReconcileSync is the interval at which the cinder csi-attacher reconciles
+	// VolumeAttachments against the actual Cinder backend state (--reconcile-sync). Larger
+	// values reduce the load on the (possibly shared) Cinder API at the cost of slower
+	// detection of out-of-band attachment changes. Defaults to 1m (the csi-attacher default).
+	// Minimum: 1m.
+	// +optional
+	AttacherReconcileSync *metav1.Duration `json:"attacherReconcileSync,omitempty"`
 	// UseSNAT specifies whether S-NAT is supposed to be used for the Gardener managed OpenStack router.
 	// +optional
 	UseSNAT *bool `json:"useSNAT,omitempty"`

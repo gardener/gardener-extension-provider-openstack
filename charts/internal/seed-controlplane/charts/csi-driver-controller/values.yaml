@@ -15,6 +15,7 @@ metricsPort: 8080
 timeout: 3m
 userAgentHeaders: []
 maxEntries: 1000
+attacherReconcileSync: ""
 
 global:
   genericTokenKubeconfigSecretName: secret

@@ -5,6 +5,8 @@
 package validation_test
 
 import (
+	"time"
+
 	"github.com/gardener/gardener/pkg/apis/core"
 	"github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
@@ -12,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/onsi/gomega/gstruct"
 	"github.com/onsi/gomega/types"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/utils/ptr"
 
@@ -689,6 +692,27 @@ var _ = Describe("CloudProfileConfig validation", func() {
 					"Type":  Equal(field.ErrorTypeRequired),
 					"Field": Equal("root.serverGroupPolicies[1]"),
 				}))))
+			})
+		})
+
+		Context("csi attacher reconcile sync validation", func() {
+			It("should fail if attacherReconcileSync is smaller than 1m", func() {
+				cloudProfileConfig.AttacherReconcileSync = &metav1.Duration{Duration: 30 * time.Second}
+
+				errorList := ValidateCloudProfileConfig(cloudProfileConfig, machineImages, capabilityDefinitions, fldPath)
+
+				Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":  Equal(field.ErrorTypeInvalid),
+					"Field": Equal("root.attacherReconcileSync"),
+				}))))
+			})
+
+			It("should succeed with attacherReconcileSync of at least 1m", func() {
+				cloudProfileConfig.AttacherReconcileSync = &metav1.Duration{Duration: time.Minute}
+
+				errorList := ValidateCloudProfileConfig(cloudProfileConfig, machineImages, capabilityDefinitions, fldPath)
+
+				Expect(errorList).To(BeEmpty())
 			})
 		})
 

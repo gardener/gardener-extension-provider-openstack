@@ -710,12 +710,17 @@ func (vp *valuesProvider) getControlPlaneChartValues(
 	map[string]interface{},
 	error,
 ) {
+	cloudProfileConfig, err := helper.CloudProfileConfigFromCluster(cluster)
+	if err != nil {
+		return nil, err
+	}
+
 	ccm, err := getCCMChartValues(cpConfig, cp, cluster, secretsReader, userAgentHeaders, checksums, scaledDown)
 	if err != nil {
 		return nil, err
 	}
 
-	csiCinder := getCSIControllerChartValues(cluster, userAgentHeaders, checksums, scaledDown)
+	csiCinder := getCSIControllerChartValues(cloudProfileConfig, cluster, userAgentHeaders, checksums, scaledDown)
 
 	csiManila, err := vp.getCSIManilaControllerChartValues(cpConfig, cp, cluster, userAgentHeaders, checksums, scaledDown, credentials)
 	if err != nil {
@@ -778,6 +783,7 @@ func getCCMChartValues(
 
 // getCSIControllerChartValues collects and returns the CSIController chart values.
 func getCSIControllerChartValues(
+	cloudProfileConfig *api.CloudProfileConfig,
 	cluster *extensionscontroller.Cluster,
 	userAgentHeaders []string,
 	checksums map[string]string,
@@ -796,6 +802,10 @@ func getCSIControllerChartValues(
 	}
 	if userAgentHeaders != nil {
 		values["userAgentHeaders"] = userAgentHeaders
+	}
+	if cloudProfileConfig.AttacherReconcileSync != nil {
+		// Render as a duration string (e.g. "1h0m0s"), matching the chart's string-style intervals.
+		values["attacherReconcileSync"] = cloudProfileConfig.AttacherReconcileSync.Duration.String()
 	}
 
 	return values

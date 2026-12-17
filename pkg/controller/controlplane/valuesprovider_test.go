@@ -650,6 +650,35 @@ var _ = Describe("ValuesProvider", func() {
 			}))
 		})
 
+		It("should pass attacherReconcileSync to the csi-driver-controller chart if configured in the CloudProfileConfig", func() {
+			cloudProfileConfigWithReconcile := cloudProfileConfig.DeepCopy()
+			cloudProfileConfigWithReconcile.AttacherReconcileSync = &metav1.Duration{Duration: time.Hour}
+			raw, err := json.Marshal(cloudProfileConfigWithReconcile)
+			Expect(err).NotTo(HaveOccurred())
+
+			clusterWithReconcile := *cluster
+			clusterWithReconcile.CloudProfile = &gardencorev1beta1.CloudProfile{
+				Spec: gardencorev1beta1.CloudProfileSpec{
+					ProviderConfig: &runtime.RawExtension{Raw: raw},
+				},
+			}
+
+			values, err := vp.GetControlPlaneChartValues(ctx, cp, &clusterWithReconcile, fakeSecretsManager, checksums, false)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(values).To(HaveKeyWithValue(openstack.CSIControllerName, utils.MergeMaps(enabledTrue, map[string]interface{}{
+				"replicas":              1,
+				"maxEntries":            1000,
+				"attacherReconcileSync": "1h0m0s",
+				"podAnnotations": map[string]interface{}{
+					"checksum/secret-" + openstack.CloudProviderCSIDiskConfigName: checksums[openstack.CloudProviderCSIDiskConfigName],
+				},
+				"userAgentHeaders": []string{domainName, tenantName, technicalID},
+				"csiSnapshotController": map[string]interface{}{
+					"replicas": 1,
+				},
+			})))
+		})
+
 		DescribeTable("topologyAwareRoutingEnabled value",
 			func(seedSettings *gardencorev1beta1.SeedSettings, shootControlPlane *gardencorev1beta1.ControlPlane) {
 				cluster.Seed = &gardencorev1beta1.Seed{

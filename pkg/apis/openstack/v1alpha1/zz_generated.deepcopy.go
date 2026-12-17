@@ -114,6 +114,11 @@ func (in *CloudProfileConfig) DeepCopyInto(out *CloudProfileConfig) {
 		*out = new(int32)
 		**out = **in
 	}
+	if in.AttacherReconcileSync != nil {
+		in, out := &in.AttacherReconcileSync, &out.AttacherReconcileSync
+		*out = new(v1.Duration)
+		**out = **in
+	}
 	if in.UseSNAT != nil {
 		in, out := &in.UseSNAT, &out.UseSNAT
 		*out = new(bool)

@@ -271,6 +271,18 @@ integer
 </tr>
 <tr>
 <td>
+<code>attacherReconcileSync</code></br>
+<em>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>AttacherReconcileSync is the interval at which the cinder csi-attacher reconciles<br />VolumeAttachments against the actual Cinder backend state (--reconcile-sync). Larger<br />values reduce the load on the (possibly shared) Cinder API at the cost of slower<br />detection of out-of-band attachment changes. Defaults to 1m (the csi-attacher default).<br />Minimum: 1m.</p>
+</td>
+</tr>
+<tr>
+<td>
 <code>useSNAT</code></br>
 <em>
 boolean

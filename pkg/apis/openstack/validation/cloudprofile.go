@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net"
 	"slices"
+	"time"
 
 	gardencoreapi "github.com/gardener/gardener/pkg/api"
 	gardencorev1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
@@ -23,6 +24,11 @@ import (
 
 	api "github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack"
 )
+
+// minimumAttacherReconcileSync is the smallest accepted csi-attacher reconcile interval.
+// Each reconcile lists all Cinder volumes of the project, so smaller intervals would put
+// avoidable load on the (possibly shared) Cinder API.
+const minimumAttacherReconcileSync = time.Minute
 
 // ValidateCloudProfileConfig validates a CloudProfileConfig object.
 func ValidateCloudProfileConfig(cloudProfile *api.CloudProfileConfig, machineImages []core.MachineImage, capabilityDefinitions []gardencorev1beta1.CapabilityDefinition, fldPath *field.Path) field.ErrorList {
@@ -157,6 +163,10 @@ func ValidateCloudProfileConfig(cloudProfile *api.CloudProfileConfig, machineIma
 		if len(policy) == 0 {
 			allErrs = append(allErrs, field.Required(idxPath, "policy cannot be empty"))
 		}
+	}
+
+	if cloudProfile.AttacherReconcileSync != nil && cloudProfile.AttacherReconcileSync.Duration < minimumAttacherReconcileSync {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("attacherReconcileSync"), cloudProfile.AttacherReconcileSync.Duration.String(), "must not be smaller than "+minimumAttacherReconcileSync.String()))
 	}
 
 	return allErrs

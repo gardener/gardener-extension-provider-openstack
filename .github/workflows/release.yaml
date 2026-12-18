@@ -42,7 +42,7 @@ jobs:
       skip-integration-tests: ${{ inputs.skip-integration-tests }}
 
   release-to-github-and-bump:
-    uses: gardener/cc-utils/.github/workflows/release.yaml@07b1bb5b85944bffe35c14f99111c67b44c7fcee # 1.2894.0
+    uses: gardener/cc-utils/.github/workflows/release.yaml@08c267ab981b54225f5958b53ffe6970054f241c # 1.2895.0
     needs:
       - build
       - integration-tests

@@ -10,6 +10,6 @@ jobs:
   pullrequest-trusted-helper:
     permissions:
       id-token: write
-    uses: gardener/cc-utils/.github/workflows/pullrequest-trust-helper.yaml@07b1bb5b85944bffe35c14f99111c67b44c7fcee # 1.2894.0
+    uses: gardener/cc-utils/.github/workflows/pullrequest-trust-helper.yaml@08c267ab981b54225f5958b53ffe6970054f241c # 1.2895.0
     with:
       trusted-teams: 'core,gardener-extension-provider-openstack-maintainers'

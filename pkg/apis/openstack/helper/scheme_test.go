@@ -10,6 +10,7 @@ import (
 	. "github.com/onsi/gomega"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
 
 	api "github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack"
 	"github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack/helper"
@@ -54,6 +55,51 @@ func TestInfrastructureStateFromRaw(t *testing.T) {
 				g.Expect(err).NotTo(HaveOccurred())
 				g.Expect(state).To(Equal(&api.InfrastructureState{Data: tc.data}))
 			}
+		})
+	}
+}
+
+func TestBackupBucketConfigFromRawExtension(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		raw         *runtime.RawExtension
+		serviceType *string
+		wantErr     bool
+	}{
+		{name: "nil provider config"},
+		{name: "empty raw extension", raw: &runtime.RawExtension{}},
+		{
+			name: "config without service type",
+			raw:  &runtime.RawExtension{Raw: []byte(`{"apiVersion":"openstack.provider.extensions.gardener.cloud/v1alpha1","kind":"BackupBucketConfig"}`)},
+		},
+		{
+			name:        "config with service type",
+			raw:         &runtime.RawExtension{Raw: []byte(`{"apiVersion":"openstack.provider.extensions.gardener.cloud/v1alpha1","kind":"BackupBucketConfig","objectStorageServiceType":"object-store-ceph"}`)},
+			serviceType: ptr.To("object-store-ceph"),
+		},
+		{
+			name:    "unknown field is rejected",
+			raw:     &runtime.RawExtension{Raw: []byte(`{"apiVersion":"openstack.provider.extensions.gardener.cloud/v1alpha1","kind":"BackupBucketConfig","foo":"bar"}`)},
+			wantErr: true,
+		},
+		{
+			name:    "wrong kind is rejected",
+			raw:     &runtime.RawExtension{Raw: []byte(`{"apiVersion":"openstack.provider.extensions.gardener.cloud/v1alpha1","kind":"ControlPlaneConfig"}`)},
+			wantErr: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewWithT(t)
+
+			config, err := helper.BackupBucketConfigFromRawExtension(tc.raw)
+			if tc.wantErr {
+				g.Expect(err).To(HaveOccurred())
+				return
+			}
+
+			g.Expect(err).NotTo(HaveOccurred())
+			g.Expect(config).NotTo(BeNil())
+			g.Expect(config.ObjectStorageServiceType).To(Equal(tc.serviceType))
 		})
 	}
 }

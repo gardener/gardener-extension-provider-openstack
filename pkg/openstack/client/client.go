@@ -109,6 +109,15 @@ func WithRegion(region string) Option {
 	}
 }
 
+// WithServiceType returns an Option that overrides the service type used to look up the endpoint in the service catalog.
+// An empty service type keeps the default of the respective service client.
+func WithServiceType(serviceType string) Option {
+	return func(opts gophercloud.EndpointOpts) gophercloud.EndpointOpts {
+		opts.Type = serviceType
+		return opts
+	}
+}
+
 // Storage returns a Storage client. The client uses Swift v1 API for issuing calls.
 func (oc *OpenstackClientFactory) Storage(options ...Option) (Storage, error) {
 	eo := gophercloud.EndpointOpts{}

@@ -83,6 +83,20 @@ func CloudProfileConfigFromCluster(cluster *controller.Cluster) (*api.CloudProfi
 	return cloudProfileConfig, nil
 }
 
+// BackupBucketConfigFromRawExtension extracts the BackupBucketConfig from the given provider config.
+// If no provider config is set, an empty BackupBucketConfig is returned.
+func BackupBucketConfigFromRawExtension(raw *runtime.RawExtension) (*api.BackupBucketConfig, error) {
+	config := &api.BackupBucketConfig{}
+
+	if raw != nil && len(raw.Raw) > 0 {
+		if _, _, err := decoder.Decode(raw.Raw, nil, config); err != nil {
+			return nil, fmt.Errorf("could not decode backup bucket config: %w", err)
+		}
+	}
+
+	return config, nil
+}
+
 // WorkerConfigFromRawExtension extracts the provider specific configuration for a worker pool.
 func WorkerConfigFromRawExtension(raw *runtime.RawExtension) (*api.WorkerConfig, error) {
 	poolConfig := &api.WorkerConfig{}

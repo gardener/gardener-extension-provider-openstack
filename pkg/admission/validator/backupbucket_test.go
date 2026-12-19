@@ -47,9 +47,66 @@ var _ = Describe("BackupBucket Validator", func() {
 		It("should succeed when BackupBucket is created with valid spec", func() {
 			backupBucket := &gardencore.BackupBucket{
 				Spec: gardencore.BackupBucketSpec{
+					Provider:       gardencore.BackupBucketProvider{Type: "openstack"},
 					CredentialsRef: credentialsRef,
 					ProviderConfig: &runtime.RawExtension{
 						Raw: []byte(`{"apiVersion": "openstack.provider.extensions.gardener.cloud/v1alpha1", "kind": "BackupBucketConfig"}`),
+					},
+				},
+			}
+
+			Expect(backupBucketValidator.Validate(ctx, backupBucket, nil)).To(Succeed())
+		})
+
+		It("should succeed when BackupBucket config sets a valid service type", func() {
+			backupBucket := &gardencore.BackupBucket{
+				Spec: gardencore.BackupBucketSpec{
+					Provider:       gardencore.BackupBucketProvider{Type: "openstack"},
+					CredentialsRef: credentialsRef,
+					ProviderConfig: &runtime.RawExtension{
+						Raw: []byte(`{"apiVersion": "openstack.provider.extensions.gardener.cloud/v1alpha1", "kind": "BackupBucketConfig", "objectStorageServiceType": "object-store-ceph"}`),
+					},
+				},
+			}
+
+			Expect(backupBucketValidator.Validate(ctx, backupBucket, nil)).To(Succeed())
+		})
+
+		It("should fail when BackupBucket config sets an invalid service type", func() {
+			backupBucket := &gardencore.BackupBucket{
+				Spec: gardencore.BackupBucketSpec{
+					Provider:       gardencore.BackupBucketProvider{Type: "openstack"},
+					CredentialsRef: credentialsRef,
+					ProviderConfig: &runtime.RawExtension{
+						Raw: []byte(`{"apiVersion": "openstack.provider.extensions.gardener.cloud/v1alpha1", "kind": "BackupBucketConfig", "objectStorageServiceType": "not valid"}`),
+					},
+				},
+			}
+
+			Expect(backupBucketValidator.Validate(ctx, backupBucket, nil)).To(MatchError(ContainSubstring("spec.providerConfig.objectStorageServiceType")))
+		})
+
+		It("should fail when BackupBucket config cannot be decoded", func() {
+			backupBucket := &gardencore.BackupBucket{
+				Spec: gardencore.BackupBucketSpec{
+					Provider:       gardencore.BackupBucketProvider{Type: "openstack"},
+					CredentialsRef: credentialsRef,
+					ProviderConfig: &runtime.RawExtension{
+						Raw: []byte(`{"apiVersion": "openstack.provider.extensions.gardener.cloud/v1alpha1", "kind": "BackupBucketConfig", "unknown": true}`),
+					},
+				},
+			}
+
+			Expect(backupBucketValidator.Validate(ctx, backupBucket, nil)).To(MatchError(ContainSubstring("spec.providerConfig")))
+		})
+
+		It("should not interpret the provider config of another provider", func() {
+			backupBucket := &gardencore.BackupBucket{
+				Spec: gardencore.BackupBucketSpec{
+					Provider:       gardencore.BackupBucketProvider{Type: "aws"},
+					CredentialsRef: credentialsRef,
+					ProviderConfig: &runtime.RawExtension{
+						Raw: []byte(`{"apiVersion": "aws.provider.extensions.gardener.cloud/v1alpha1", "kind": "BackupBucketConfig", "immutability": {"retentionType": "bucket", "retentionPeriod": "96h"}}`),
 					},
 				},
 			}

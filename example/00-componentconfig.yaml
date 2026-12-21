@@ -17,9 +17,6 @@ etcd:
 #profiling:
 #  pprofBindAddress: "127.0.0.1:8082"
 #  enableContentionProfiling: false
-#  cloudControllerManager:
-#    enabled: false
-#    enableContentionProfiling: false
 bastionConfig:
   imageRef: ""
   flavorRef: ""

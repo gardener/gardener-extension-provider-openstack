@@ -59,56 +59,6 @@ string
 </table>
 
 
-<h3 id="cloudcontrollermanagerprofilingconfiguration">CloudControllerManagerProfilingConfiguration
-</h3>
-
-
-<p>
-(<em>Appears on:</em><a href="#profilingconfiguration">ProfilingConfiguration</a>)
-</p>
-
-<p>
-CloudControllerManagerProfilingConfiguration contains the profiling configuration of the cloud-controller-manager.
-</p>
-
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody>
-
-<tr>
-<td>
-<code>enabled</code></br>
-<em>
-boolean
-</em>
-</td>
-<td>
-<em>(Optional)</em>
-<p>Enabled enables profiling via the web interface of the cloud-controller-manager.</p>
-</td>
-</tr>
-<tr>
-<td>
-<code>enableContentionProfiling</code></br>
-<em>
-boolean
-</em>
-</td>
-<td>
-<em>(Optional)</em>
-<p>EnableContentionProfiling enables block profiling, if Enabled is true.</p>
-</td>
-</tr>
-
-</tbody>
-</table>
-
-
 <h3 id="controllerconfiguration">ControllerConfiguration
 </h3>
 
@@ -380,18 +330,6 @@ boolean
 <td>
 <em>(Optional)</em>
 <p>EnableContentionProfiling enables block profiling, if PprofBindAddress is set.</p>
-</td>
-</tr>
-<tr>
-<td>
-<code>cloudControllerManager</code></br>
-<em>
-<a href="#cloudcontrollermanagerprofilingconfiguration">CloudControllerManagerProfilingConfiguration</a>
-</em>
-</td>
-<td>
-<em>(Optional)</em>
-<p>CloudControllerManager holds the profiling configuration of the cloud-controller-manager<br />deployed for shoot clusters. Profiling is disabled by default.</p>
 </td>
 </tr>
 

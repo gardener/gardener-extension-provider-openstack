@@ -504,14 +504,4 @@ go tool pprof http://localhost:8082/debug/pprof/mutex
 
 ### Cloud-Controller-Manager
 
-The cloud-controller-manager (CCM) of shoot control planes serves pprof on its secure port by default upstream. The extension therefore starts it with `--profiling=false`. Operators can enable it for all shoots managed by this extension via the `ControllerConfiguration`.
-
-```yaml
-config:
-  profiling:
-    cloudControllerManager:
-      enabled: true
-      enableContentionProfiling: false # optional, only effective if enabled
-```
-
-Changing this value restarts the CCM of all shoots on the next reconciliation. The CCM serves pprof on its TLS secure port and requires authentication and authorization.
+The cloud-controller-manager (CCM) of shoot control planes is always started with `--profiling=false`. Upstream, `--profiling` defaults to `true` and serves pprof on the CCM's secure port. This is not configurable via the extension. If profiling is needed to debug an issue, Gardener operators can enable it for the affected CCM Deployment in the seed with a [MutatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/mutating-admission-policy/) that patches the `--profiling` argument. Direct edits to the Deployment are reverted by the next reconciliation. MutatingAdmissionPolicy is stable and enabled by default since Kubernetes v1.36, older seed versions need the corresponding feature gate and API enabled.

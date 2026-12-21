@@ -18,7 +18,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/gardener/gardener-extension-provider-openstack/imagevector"
-	"github.com/gardener/gardener-extension-provider-openstack/pkg/apis/config"
 	"github.com/gardener/gardener-extension-provider-openstack/pkg/openstack"
 )
 
@@ -40,9 +39,6 @@ type AddOptions struct {
 	WebhookServerNamespace string
 	// ExtensionClasses defines the extension classes this extension is responsible for.
 	ExtensionClasses []extensionsv1alpha1.ExtensionClass
-	// CloudControllerManagerProfiling is the profiling configuration of the cloud-controller-manager.
-	// Profiling is disabled if it is nil.
-	CloudControllerManagerProfiling *config.CloudControllerManagerProfilingConfiguration
 }
 
 // AddToManagerWithOptions adds a controller with the given Options to the given manager.
@@ -54,7 +50,7 @@ func AddToManagerWithOptions(ctx context.Context, mgr manager.Manager, opts AddO
 	genericActuator, err := genericactuator.NewActuator(mgr, openstack.Name,
 		secretConfigsFunc, shootAccessSecretsFunc,
 		configChart, controlPlaneChart, controlPlaneShootChart, controlPlaneShootCRDsChart, storageClassChart,
-		NewValuesProvider(mgr, opts.CloudControllerManagerProfiling), extensionscontroller.ChartRendererFactoryFunc(util.NewChartRendererForShoot),
+		NewValuesProvider(mgr), extensionscontroller.ChartRendererFactoryFunc(util.NewChartRendererForShoot),
 		imagevector.ImageVector(), "", nil, opts.WebhookServerNamespace)
 	if err != nil {
 		return err

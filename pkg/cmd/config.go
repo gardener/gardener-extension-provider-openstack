@@ -90,6 +90,13 @@ func (c *Config) ApplyHealthCheckConfig(config *healthcheckconfigv1alpha1.Health
 	}
 }
 
+// ApplyCloudControllerManagerProfiling sets the given cloud-controller-manager profiling configuration to that of this Config.
+func (c *Config) ApplyCloudControllerManagerProfiling(profiling **config.CloudControllerManagerProfilingConfiguration) {
+	if c.Config.Profiling != nil {
+		*profiling = c.Config.Profiling.CloudControllerManager
+	}
+}
+
 // ApplyBastionConfig applies the BastionConfig to the config
 // Deprecated: Configuring the bastion will be done via CloudProfile in future
 func (c *Config) ApplyBastionConfig(config *config.BastionConfig) {

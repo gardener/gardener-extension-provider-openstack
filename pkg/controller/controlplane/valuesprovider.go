@@ -43,10 +43,12 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/serializer"
 	"k8s.io/apimachinery/pkg/util/sets"
 	vpaautoscalingv1 "k8s.io/autoscaler/vertical-pod-autoscaler/pkg/apis/autoscaling.k8s.io/v1"
+	"k8s.io/utils/ptr"
 	k8sclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/gardener/gardener-extension-provider-openstack/charts"
+	"github.com/gardener/gardener-extension-provider-openstack/pkg/apis/config"
 	api "github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack"
 	"github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack/helper"
 	"github.com/gardener/gardener-extension-provider-openstack/pkg/openstack"
@@ -283,10 +285,12 @@ var (
 )
 
 // NewValuesProvider creates a new ValuesProvider for the generic actuator.
-func NewValuesProvider(mgr manager.Manager) genericactuator.ValuesProvider {
+// The given ccmProfiling configuration controls profiling of the cloud-controller-manager. It is disabled if nil.
+func NewValuesProvider(mgr manager.Manager, ccmProfiling *config.CloudControllerManagerProfilingConfiguration) genericactuator.ValuesProvider {
 	return &valuesProvider{
-		client:  mgr.GetClient(),
-		decoder: serializer.NewCodecFactory(mgr.GetScheme(), serializer.EnableStrict).UniversalDecoder(),
+		client:       mgr.GetClient(),
+		decoder:      serializer.NewCodecFactory(mgr.GetScheme(), serializer.EnableStrict).UniversalDecoder(),
+		ccmProfiling: ccmProfiling,
 	}
 }
 
@@ -295,6 +299,8 @@ type valuesProvider struct {
 	genericactuator.NoopValuesProvider
 	client  k8sclient.Client
 	decoder runtime.Decoder
+	// ccmProfiling is the operator-provided profiling configuration of the cloud-controller-manager.
+	ccmProfiling *config.CloudControllerManagerProfilingConfiguration
 }
 
 // GetConfigChartValues returns the values for the config chart applied by the generic actuator.
@@ -715,7 +721,7 @@ func (vp *valuesProvider) getControlPlaneChartValues(
 		return nil, err
 	}
 
-	ccm, err := getCCMChartValues(cpConfig, cp, cluster, secretsReader, userAgentHeaders, checksums, scaledDown)
+	ccm, err := getCCMChartValues(cpConfig, cp, cluster, secretsReader, userAgentHeaders, checksums, scaledDown, vp.ccmProfiling)
 	if err != nil {
 		return nil, err
 	}
@@ -746,6 +752,7 @@ func getCCMChartValues(
 	userAgentHeaders []string,
 	checksums map[string]string,
 	scaledDown bool,
+	profiling *config.CloudControllerManagerProfilingConfiguration,
 ) (map[string]interface{}, error) {
 	serverSecret, found := secretsReader.Get(cloudControllerManagerServerName)
 	if !found {
@@ -776,6 +783,14 @@ func getCCMChartValues(
 
 	if cpConfig.CloudControllerManager != nil {
 		values["featureGates"] = cpConfig.CloudControllerManager.FeatureGates
+	}
+
+	// Profiling is disabled by default (the chart sets --profiling=false) and can only be enabled by the operator.
+	if profiling != nil && ptr.Deref(profiling.Enabled, false) {
+		values["profiling"] = map[string]interface{}{
+			"enabled":          true,
+			"enableContention": ptr.Deref(profiling.EnableContentionProfiling, false),
+		}
 	}
 
 	return values, nil

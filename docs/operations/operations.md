@@ -501,3 +501,17 @@ The `heap`, `goroutine`, `profile` (CPU) and `allocs` profiles only need `pprofB
 go tool pprof http://localhost:8082/debug/pprof/block
 go tool pprof http://localhost:8082/debug/pprof/mutex
 ```
+
+### Cloud-Controller-Manager
+
+The cloud-controller-manager (CCM) of shoot control planes serves pprof on its secure port by default upstream. The extension therefore starts it with `--profiling=false`. Operators can enable it for all shoots managed by this extension via the `ControllerConfiguration`.
+
+```yaml
+config:
+  profiling:
+    cloudControllerManager:
+      enabled: true
+      enableContentionProfiling: false # optional, only effective if enabled
+```
+
+Changing this value restarts the CCM of all shoots on the next reconciliation. The CCM serves pprof on its TLS secure port and requires authentication and authorization.

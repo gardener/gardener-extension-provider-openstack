@@ -47,6 +47,20 @@ type ProfilingConfiguration struct {
 	// EnableContentionProfiling enables block profiling, if PprofBindAddress is set.
 	// +optional
 	EnableContentionProfiling *bool `json:"enableContentionProfiling,omitempty"`
+	// CloudControllerManager holds the profiling configuration of the cloud-controller-manager
+	// deployed for shoot clusters. Profiling is disabled by default.
+	// +optional
+	CloudControllerManager *CloudControllerManagerProfilingConfiguration `json:"cloudControllerManager,omitempty"`
+}
+
+// CloudControllerManagerProfilingConfiguration contains the profiling configuration of the cloud-controller-manager.
+type CloudControllerManagerProfilingConfiguration struct {
+	// Enabled enables profiling via the web interface of the cloud-controller-manager.
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
+	// EnableContentionProfiling enables block profiling, if Enabled is true.
+	// +optional
+	EnableContentionProfiling *bool `json:"enableContentionProfiling,omitempty"`
 }
 
 // ETCD is an etcd configuration.

@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/gardener/gardener-extension-provider-openstack/pkg/apis/config"
 	api "github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack"
 	openstackv1alpha1 "github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack/v1alpha1"
 	"github.com/gardener/gardener-extension-provider-openstack/pkg/openstack"
@@ -298,7 +299,7 @@ var _ = Describe("ValuesProvider", func() {
 		fakeSecretsManager = fakesecretsmanager.New(fakeClient, namespace)
 
 		mgr := test.FakeManager{Client: c, Scheme: scheme}
-		vp = NewValuesProvider(mgr)
+		vp = NewValuesProvider(mgr, nil)
 	})
 
 	Describe("#GetConfigChartValues", func() {
@@ -597,6 +598,37 @@ var _ = Describe("ValuesProvider", func() {
 				}),
 				openstack.CSIManilaControllerName: enabledFalse,
 			}))
+		})
+
+		It("should enable CCM profiling only if configured by the operator", func() {
+			mgr := test.FakeManager{Client: c, Scheme: scheme}
+
+			for _, tc := range []struct {
+				profiling *config.CloudControllerManagerProfilingConfiguration
+				expected  map[string]interface{}
+			}{
+				{profiling: nil},
+				{profiling: &config.CloudControllerManagerProfilingConfiguration{}},
+				{profiling: &config.CloudControllerManagerProfilingConfiguration{Enabled: ptr.To(false), EnableContentionProfiling: ptr.To(true)}},
+				{
+					profiling: &config.CloudControllerManagerProfilingConfiguration{Enabled: ptr.To(true)},
+					expected:  map[string]interface{}{"enabled": true, "enableContention": false},
+				},
+				{
+					profiling: &config.CloudControllerManagerProfilingConfiguration{Enabled: ptr.To(true), EnableContentionProfiling: ptr.To(true)},
+					expected:  map[string]interface{}{"enabled": true, "enableContention": true},
+				},
+			} {
+				values, err := NewValuesProvider(mgr, tc.profiling).GetControlPlaneChartValues(ctx, cp, cluster, fakeSecretsManager, checksums, false)
+				Expect(err).NotTo(HaveOccurred())
+
+				ccm := values[openstack.CloudControllerManagerName].(map[string]interface{})
+				if tc.expected == nil {
+					Expect(ccm).NotTo(HaveKey("profiling"))
+				} else {
+					Expect(ccm).To(HaveKeyWithValue("profiling", tc.expected))
+				}
+			}
 		})
 
 		It("should return correct control plane chart values if CSI Manila is enabled", func() {

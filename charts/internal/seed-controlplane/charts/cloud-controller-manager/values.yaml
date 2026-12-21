@@ -11,6 +11,10 @@ resources:
   requests:
     cpu: 100m
     memory: 64Mi
+# Profiling is disabled by default and can only be enabled by the operator via the extension's ControllerConfiguration.
+profiling:
+  enabled: false
+  enableContention: false
 tlsCipherSuites: []
 secrets:
   server: cloud-controller-manager-server

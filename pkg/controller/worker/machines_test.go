@@ -1179,6 +1179,87 @@ var _ = Describe("Machines", func() {
 						Expect(classNamePolicy21).NotTo(Equal(classNamePolicy22))
 						Expect(classNamePolicy22).To(Equal(classNamePolicy22b))
 					})
+
+					It("should not render reserved server tag keys from pool labels or machine labels", func() {
+						foreignClusterTag := "kubernetes.io-cluster-shoot--other--victim"
+
+						w.Spec.Pools[0].Labels = utils.MergeStringMaps(w.Spec.Pools[0].Labels, map[string]string{
+							"k1":                                "v1",
+							"kubernetes.io/cluster-shoot--a--b": "pool-label",
+							"kubernetes.io/role-master":         "pool-label",
+							"node-role.kubernetes.io/worker":    "allowed",
+						})
+						w.Spec.Pools[0].ProviderConfig = &runtime.RawExtension{
+							Raw: encode(&apiv1alpha1.WorkerConfig{
+								TypeMeta: metav1.TypeMeta{
+									Kind:       "WorkerConfig",
+									APIVersion: apiv1alpha1.SchemeGroupVersion.String(),
+								},
+								MachineLabels: []apiv1alpha1.MachineLabel{
+									{Name: "foo", Value: "bar"},
+									{Name: foreignClusterTag, Value: "tenant-controlled", TriggerRollingOnUpdate: true},
+									{Name: "x-" + foreignClusterTag, Value: "tenant-controlled"},
+									{Name: "kubernetes.io-role-node", Value: "tenant-controlled"},
+								},
+							}),
+						}
+
+						var capturedMachineClasses []map[string]interface{}
+						chartApplier.
+							EXPECT().
+							ApplyFromEmbeddedFS(
+								ctx,
+								charts.InternalChart,
+								filepath.Join("internal", "machineclass"),
+								namespace,
+								"machineclass",
+								gomock.AssignableToTypeOf(kubernetes.Values(nil)),
+							).
+							DoAndReturn(func(_ context.Context, _ embed.FS, _, _, _ string, opts ...kubernetes.ApplyOption) error {
+								applyOpts := &kubernetes.ApplyOptions{}
+								for _, o := range opts {
+									o.MutateApplyOptions(applyOpts)
+								}
+								if values, ok := applyOpts.Values.(map[string]interface{}); ok {
+									if classes, ok := values["machineClasses"].([]map[string]interface{}); ok {
+										capturedMachineClasses = classes
+									}
+								}
+								return nil
+							})
+
+						workerDelegate, _ := NewWorkerDelegate(c, scheme, chartApplier, w, cluster, nil)
+						Expect(workerDelegate.DeployMachineClasses(ctx)).To(Succeed())
+
+						Expect(capturedMachineClasses).NotTo(BeEmpty())
+						checkedClasses := 0
+						for _, class := range capturedMachineClasses {
+							if class["name"] == nil || !strings.Contains(class["name"].(string), namePool1) {
+								continue
+							}
+							checkedClasses++
+							tags, ok := class["tags"].(map[string]string)
+							Expect(ok).To(BeTrue())
+
+							var clusterKeys, roleKeys []string
+							for key := range tags {
+								if strings.Contains(key, "kubernetes.io-cluster-") {
+									clusterKeys = append(clusterKeys, key)
+								}
+								if strings.Contains(key, "kubernetes.io-role-") {
+									roleKeys = append(roleKeys, key)
+								}
+							}
+							Expect(clusterKeys).To(ConsistOf(fmt.Sprintf("kubernetes.io-cluster-%s", technicalID)))
+							Expect(roleKeys).To(ConsistOf("kubernetes.io-role-node"))
+							Expect(tags).To(HaveKeyWithValue(fmt.Sprintf("kubernetes.io-cluster-%s", technicalID), "1"))
+							Expect(tags).To(HaveKeyWithValue("kubernetes.io-role-node", "1"))
+							Expect(tags).To(HaveKeyWithValue("k1", "v1"))
+							Expect(tags).To(HaveKeyWithValue("foo", "bar"))
+							Expect(tags).To(HaveKeyWithValue("node-role.kubernetes.io-worker", "allowed"))
+						}
+						Expect(checkedClasses).To(BeNumerically(">", 0))
+					})
 				})
 			})
 

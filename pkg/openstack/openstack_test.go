@@ -91,4 +91,19 @@ var _ = Describe("Openstack", func() {
 			Expect(creds.Password).To(Equal(`pw"with'quotes`))
 		})
 	})
+
+	DescribeTable("#IsReservedServerTagKey",
+		func(key string, reserved bool) {
+			Expect(openstack.IsReservedServerTagKey(key)).To(Equal(reserved))
+		},
+		Entry("cluster tag", "kubernetes.io-cluster-shoot--foo--bar", true),
+		Entry("cluster tag before normalization", "kubernetes.io/cluster-shoot--foo--bar", true),
+		Entry("cluster tag with prefix", "x-kubernetes.io-cluster-shoot--foo--bar", true),
+		Entry("role tag", "kubernetes.io-role-node", true),
+		Entry("role tag before normalization", "kubernetes.io/role-master", true),
+		Entry("regular label", "foo", false),
+		Entry("well-known role label", "kubernetes.io/role", false),
+		Entry("node role label", "node-role.kubernetes.io/worker", false),
+		Entry("cluster prefix without separator", "kubernetes.io-cluster", false),
+	)
 })

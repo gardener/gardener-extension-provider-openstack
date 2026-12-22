@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -28,6 +27,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/gardener/gardener-extension-provider-openstack/charts"
 	api "github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack"
@@ -178,6 +178,16 @@ func (w *WorkerDelegate) generateMachineConfig(ctx context.Context) error {
 			machineLabels[pair.Name] = pair.Value
 		}
 
+		// User-provided labels must never set the cluster ownership or node role tags, otherwise the machine
+		// controller would treat servers of other clusters in the same OpenStack project as its own.
+		userTags, droppedTagKeys := dropReservedServerTags(utils.MergeStringMaps(
+			NormalizeLabelsForMachineClass(pool.Labels),
+			NormalizeLabelsForMachineClass(machineLabels),
+		))
+		if len(droppedTagKeys) > 0 {
+			log.FromContext(ctx).Info("Ignoring reserved server tag keys in worker pool labels or machine labels", "pool", pool.Name, "keys", droppedTagKeys)
+		}
+
 		userData, err := worker.FetchUserData(ctx, w.seedClient, w.worker.Namespace, pool)
 		if err != nil {
 			return err
@@ -195,11 +205,10 @@ func (w *WorkerDelegate) generateMachineConfig(ctx context.Context) error {
 				"podNetworkCIDRs":  extensionscontroller.GetPodNetwork(w.cluster),
 				"securityGroups":   securityGroups,
 				"tags": utils.MergeStringMaps(
-					NormalizeLabelsForMachineClass(pool.Labels),
-					NormalizeLabelsForMachineClass(machineLabels),
+					userTags,
 					map[string]string{
-						fmt.Sprintf("kubernetes.io-cluster-%s", w.cluster.Shoot.Status.TechnicalID): "1",
-						"kubernetes.io-role-node": "1",
+						openstack.ServerTagCluster(w.cluster.Shoot.Status.TechnicalID): "1",
+						openstack.ServerTagRoleNode:                                    "1",
 					},
 				),
 				"credentialsSecretRef": map[string]interface{}{
@@ -391,13 +400,29 @@ func (w *WorkerDelegate) generateWorkerPoolHash(pool extensionsv1alpha1.WorkerPo
 // NormalizeLabelsForMachineClass because metadata in OpenStack resources do not allow for certain characters that present in k8s labels e.g. "/",
 // normalize the label by replacing illegal characters with "-"
 func NormalizeLabelsForMachineClass(in map[string]string) map[string]string {
-	notAllowedChars := regexp.MustCompile(`[^a-zA-Z0-9-_:. ]`)
 	res := make(map[string]string)
 	for k, v := range in {
-		newKey := notAllowedChars.ReplaceAllLiteralString(k, "-")
-		res[newKey] = v
+		res[openstack.NormalizeServerTagKey(k)] = v
 	}
 	return res
+}
+
+// dropReservedServerTags returns a copy of the given tags without the keys reserved for the cluster ownership and
+// node role tags, together with the sorted list of dropped keys.
+func dropReservedServerTags(in map[string]string) (map[string]string, []string) {
+	var (
+		res     = make(map[string]string, len(in))
+		dropped []string
+	)
+	for k, v := range in {
+		if openstack.IsReservedServerTagKey(k) {
+			dropped = append(dropped, k)
+			continue
+		}
+		res[k] = v
+	}
+	sort.Strings(dropped)
+	return res, dropped
 }
 
 func addTopologyLabel(labels map[string]string, zone string) map[string]string {

@@ -135,7 +135,7 @@ var _ = BeforeSuite(func() {
 			Paths: []string{
 				filepath.Join(repoRoot, "example", "20-crd-extensions.gardener.cloud_clusters.yaml"),
 				filepath.Join(repoRoot, "example", "20-crd-extensions.gardener.cloud_bastions.yaml"),
-				filepath.Join(repoRoot, "example", "20-crd-extensions.gardener.cloud_workers.yaml"),
+				filepath.Join(repoRoot, "example", "20-crd-extensions.gardener.cloud_infrastructures.yaml"),
 			},
 		},
 	}
@@ -268,13 +268,13 @@ var _ = Describe("Bastion tests", func() {
 		})
 
 		infraStatus := createInfrastructureStatus(shootSecurityGroupID, networkID, routerID, externalNetworkID, subNetID)
-		worker := createWorker(bastionName, infraStatus)
+		infrastructure := createInfrastructure(bastionName)
 
-		By("create namespace, cluster, secret, worker")
-		setupEnvironmentObjects(ctx, c, namespace(bastionName), secret, extensionscluster, worker)
+		By("create namespace, cluster, secret, infrastructure")
+		setupEnvironmentObjects(ctx, c, namespace(bastionName), secret, extensionscluster, infrastructure, infraStatus)
 
 		framework.AddCleanupAction(func() {
-			teardownShootEnvironment(ctx, c, namespace(bastionName), secret, extensionscluster, worker)
+			teardownShootEnvironment(ctx, c, namespace(bastionName), secret, extensionscluster, infrastructure)
 		})
 
 		By("setup bastion")
@@ -486,19 +486,26 @@ func teardownNetwork(networkID string) {
 	log.Info("Network is deleted", "networkID", networkID)
 }
 
-func setupEnvironmentObjects(ctx context.Context, c client.Client, namespace *corev1.Namespace, secret *corev1.Secret, cluster *extensionsv1alpha1.Cluster, worker *extensionsv1alpha1.Worker) {
+func setupEnvironmentObjects(ctx context.Context, c client.Client, namespace *corev1.Namespace, secret *corev1.Secret, cluster *extensionsv1alpha1.Cluster, infrastructure *extensionsv1alpha1.Infrastructure, infraStatus *openstackv1alpha1.InfrastructureStatus) {
 	Expect(c.Create(ctx, namespace)).To(Succeed())
 	Expect(c.Create(ctx, cluster)).To(Succeed())
 	Expect(c.Create(ctx, secret)).To(Succeed())
-	Expect(c.Create(ctx, worker)).To(Succeed())
+	Expect(c.Create(ctx, infrastructure)).To(Succeed())
+
+	infrastructureStatusJSON, err := json.Marshal(infraStatus)
+	Expect(err).NotTo(HaveOccurred())
+
+	patch := client.MergeFrom(infrastructure.DeepCopy())
+	infrastructure.Status.ProviderStatus = &runtime.RawExtension{Raw: infrastructureStatusJSON}
+	Expect(c.Status().Patch(ctx, infrastructure, patch)).To(Succeed())
 }
 
-func teardownShootEnvironment(ctx context.Context, c client.Client, namespace *corev1.Namespace, secret *corev1.Secret, cluster *extensionsv1alpha1.Cluster, worker *extensionsv1alpha1.Worker) {
-	workerCopy := worker.DeepCopy()
-	metav1.SetMetaDataAnnotation(&worker.ObjectMeta, "confirmation.gardener.cloud/deletion", "true")
-	Expect(c.Patch(ctx, worker, client.MergeFrom(workerCopy))).To(Succeed())
+func teardownShootEnvironment(ctx context.Context, c client.Client, namespace *corev1.Namespace, secret *corev1.Secret, cluster *extensionsv1alpha1.Cluster, infrastructure *extensionsv1alpha1.Infrastructure) {
+	infrastructureCopy := infrastructure.DeepCopy()
+	metav1.SetMetaDataAnnotation(&infrastructure.ObjectMeta, "confirmation.gardener.cloud/deletion", "true")
+	Expect(c.Patch(ctx, infrastructure, client.MergeFrom(infrastructureCopy))).To(Succeed())
 
-	Expect(client.IgnoreNotFound(c.Delete(ctx, worker))).To(Succeed())
+	Expect(client.IgnoreNotFound(c.Delete(ctx, infrastructure))).To(Succeed())
 	Expect(client.IgnoreNotFound(c.Delete(ctx, secret))).To(Succeed())
 	Expect(client.IgnoreNotFound(c.Delete(ctx, cluster))).To(Succeed())
 	Expect(client.IgnoreNotFound(c.Delete(ctx, namespace))).To(Succeed())
@@ -553,22 +560,15 @@ func createClusters(name string) (*extensionsv1alpha1.Cluster, *controller.Clust
 	return extensionscluster, cluster
 }
 
-func createWorker(name string, infraStatus *openstackv1alpha1.InfrastructureStatus) *extensionsv1alpha1.Worker {
-	infrastructureStatusJSON, err := json.Marshal(&infraStatus)
-	Expect(err).NotTo(HaveOccurred())
-
-	return &extensionsv1alpha1.Worker{
+func createInfrastructure(name string) *extensionsv1alpha1.Infrastructure {
+	return &extensionsv1alpha1.Infrastructure{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      name,
 			Namespace: name,
 		},
-		Spec: extensionsv1alpha1.WorkerSpec{
+		Spec: extensionsv1alpha1.InfrastructureSpec{
 			DefaultSpec: extensionsv1alpha1.DefaultSpec{
 				Type: openstack.Type,
-			},
-			Pools: []extensionsv1alpha1.WorkerPool{},
-			InfrastructureProviderStatus: &runtime.RawExtension{
-				Raw: infrastructureStatusJSON,
 			},
 			Region: *region,
 			SecretRef: corev1.SecretReference{

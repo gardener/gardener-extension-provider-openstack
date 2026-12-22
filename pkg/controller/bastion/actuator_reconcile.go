@@ -602,15 +602,14 @@ func ensureEndpoints(instance servers.Server, floatingIP floatingips.FloatingIP,
 }
 
 func getInfrastructureStatus(ctx context.Context, c client.Client, cluster *controller.Cluster) (*openstackapi.InfrastructureStatus, error) {
-	worker := &extensionsv1alpha1.Worker{}
-	err := c.Get(ctx, client.ObjectKey{Namespace: cluster.ObjectMeta.Name, Name: cluster.Shoot.Name}, worker)
-	if err != nil {
+	infrastructure := &extensionsv1alpha1.Infrastructure{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: cluster.ObjectMeta.Name, Name: cluster.Shoot.Name}, infrastructure); err != nil {
 		return nil, err
 	}
 
-	if worker == nil || worker.Spec.InfrastructureProviderStatus == nil {
-		return nil, errors.New("infrastructure provider status must be not empty for worker")
+	if infrastructure == nil || infrastructure.Status.ProviderStatus == nil {
+		return nil, errors.New("infrastructure provider status must be not empty")
 	}
 
-	return helper.InfrastructureStatusFromRaw(worker.Spec.InfrastructureProviderStatus)
+	return helper.InfrastructureStatusFromRaw(infrastructure.Status.ProviderStatus)
 }

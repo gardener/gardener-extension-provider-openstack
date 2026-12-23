@@ -19,7 +19,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
-    uses: gardener/cc-utils/.github/workflows/run-testmachinery-tests.yaml@5732369e450649e5036403692c0f9d5c07a38b4f # 1.2896.0
+    uses: gardener/cc-utils/.github/workflows/run-testmachinery-tests.yaml@c727fb89026532bf999bb5b1fe0588270e74bc55 # 1.2897.0
     with:
       test-command: |
         ${testrunner_run} \

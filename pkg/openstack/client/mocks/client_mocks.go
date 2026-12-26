@@ -151,6 +151,21 @@ func (mr *MockFactoryMockRecorder) Networking(options ...any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Networking", reflect.TypeOf((*MockFactory)(nil).Networking), options...)
 }
 
+// ProjectID mocks base method.
+func (m *MockFactory) ProjectID() (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ProjectID")
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ProjectID indicates an expected call of ProjectID.
+func (mr *MockFactoryMockRecorder) ProjectID() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProjectID", reflect.TypeOf((*MockFactory)(nil).ProjectID))
+}
+
 // SharedFilesystem mocks base method.
 func (m *MockFactory) SharedFilesystem(options ...client.Option) (client.SharedFilesystem, error) {
 	m.ctrl.T.Helper()
@@ -382,6 +397,21 @@ func (m *MockCompute) GetKeyPair(ctx context.Context, name string) (*keypairs.Ke
 func (mr *MockComputeMockRecorder) GetKeyPair(ctx, name any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetKeyPair", reflect.TypeOf((*MockCompute)(nil).GetKeyPair), ctx, name)
+}
+
+// GetServer mocks base method.
+func (m *MockCompute) GetServer(ctx context.Context, id string) (*servers.Server, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetServer", ctx, id)
+	ret0, _ := ret[0].(*servers.Server)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetServer indicates an expected call of GetServer.
+func (mr *MockComputeMockRecorder) GetServer(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetServer", reflect.TypeOf((*MockCompute)(nil).GetServer), ctx, id)
 }
 
 // GetServerGroup mocks base method.

@@ -101,6 +101,15 @@ func (c *ComputeClient) CreateServer(ctx context.Context, createOpts servers.Cre
 	return servers.Create(ctx, c.client, createOpts, nil).Extract()
 }
 
+// GetServer retrieves a server by ID. It returns nil if the server does not exist.
+func (c *ComputeClient) GetServer(ctx context.Context, id string) (*servers.Server, error) {
+	server, err := servers.Get(ctx, c.client, id).Extract()
+	if IsNotFoundError(err) {
+		return nil, nil
+	}
+	return server, err
+}
+
 // DeleteServer delete the Compute service.
 func (c *ComputeClient) DeleteServer(ctx context.Context, id string) error {
 	return servers.Delete(ctx, c.client, id).ExtractErr()

@@ -19,6 +19,10 @@ metadata:
 spec:
   type: openstack
   region: eu-west-1
+# providerConfig:
+#   apiVersion: openstack.provider.extensions.gardener.cloud/v1alpha1
+#   kind: BackupBucketConfig
+#   objectStorageServiceType: object-store-ceph # optional, defaults to "object-store"
   secretRef:
     name: backupprovider
     namespace: garden

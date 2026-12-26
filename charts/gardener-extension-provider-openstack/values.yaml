@@ -97,6 +97,11 @@ config:
 #         type: volumetype-nameOrID
 #     backup:
 #       schedule: "0 */1 * * *"
+#   profiling:
+#     # pprof is disabled by default. Set an address to enable it, e.g. "127.0.0.1:8082".
+#     # The endpoint is unauthenticated, keep it bound to localhost.
+#     pprofBindAddress: "127.0.0.1:8082"
+#     enableContentionProfiling: false
 # -- Deprecated, should be configured via CloudProfile
   bastionConfig:
     imageRef: ""

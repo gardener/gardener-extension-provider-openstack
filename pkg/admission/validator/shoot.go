@@ -121,6 +121,7 @@ func (s *shoot) validateShootCreation(ctx context.Context, shoot *core.Shoot, cr
 		allErrs = append(allErrs, openstackvalidation.ValidateInfrastructureConfigAgainstCloudProfile(nil, valContext.infraConfig, credentials.DomainName, valContext.shoot.Spec.Region, valContext.cloudProfileConfig, infraConfigPath)...)
 		allErrs = append(allErrs, openstackvalidation.ValidateControlPlaneConfigAgainstCloudProfile(nil, valContext.cpConfig, credentials.DomainName, valContext.shoot.Spec.Region, valContext.infraConfig.FloatingPoolName, valContext.cloudProfileConfig, cpConfigPath)...)
 	}
+	allErrs = append(allErrs, openstackvalidation.ValidateWorkersReservedTagKeys(nil, valContext.shoot.Spec.Provider.Workers, workersPath)...)
 	allErrs = append(allErrs, s.validateShoot(ctx, valContext)...)
 	return allErrs.ToAggregate()
 }
@@ -165,6 +166,7 @@ func (s *shoot) validateShootUpdate(ctx context.Context, oldShoot, shoot *core.S
 		return errList.ToAggregate()
 	}
 
+	allErrs = append(allErrs, openstackvalidation.ValidateWorkersReservedTagKeys(oldValContext.shoot.Spec.Provider.Workers, valContext.shoot.Spec.Provider.Workers, workersPath)...)
 	allErrs = append(allErrs, s.validateShoot(ctx, valContext)...)
 	return allErrs.ToAggregate()
 }

@@ -42,22 +42,16 @@ spec:
         args:
         - /bin/cinder-csi-plugin
         - --endpoint=$(CSI_ENDPOINT)
-        - --nodeid=$(NODE_ID)
         - --cloud-config=/etc/kubernetes/cloudprovider/cloudprovider.conf
         {{- range $userAgentHeader := .Values.userAgentHeaders }}
         - {{ printf "--user-agent=%s" $userAgentHeader | quote }}
         {{- end }}
         - --v=2
         - --vmodule=mount*=4,nodeserver=3,utils=2,driver=4,openstack=4,client=4,server=4,controllerserver=4
-        - --node-service-no-os-client=true
         - --provide-controller-service=false
         env:
         - name: CSI_ENDPOINT
           value: unix://{{ .Values.socketPath }}
-        - name: NODE_ID
-          valueFrom:
-            fieldRef:
-              fieldPath: spec.nodeName
 {{- if .Values.resources.driver }}
         resources:
 {{ toYaml .Values.resources.driver | indent 10 }}

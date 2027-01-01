@@ -10,6 +10,40 @@
 
 </p>
 
+<h3 id="backupbucketconfig">BackupBucketConfig
+</h3>
+
+
+<p>
+BackupBucketConfig represents the configuration for a backup bucket.
+</p>
+
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+
+<tr>
+<td>
+<code>objectStorageServiceType</code></br>
+<em>
+string
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>ObjectStorageServiceType is the type under which the Swift-compatible object storage API is registered in the<br />Keystone service catalog (e.g. when it is provided by Ceph RADOS Gateway). If unset, the default type<br />"object-store" is used.</p>
+</td>
+</tr>
+
+</tbody>
+</table>
+
+
 <h3 id="csimanila">CSIManila
 </h3>
 

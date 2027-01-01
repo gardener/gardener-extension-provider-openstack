@@ -30,7 +30,7 @@ func newActuator(mgr manager.Manager) backupbucket.Actuator {
 }
 
 func (a *actuator) Reconcile(ctx context.Context, _ logr.Logger, bb *extensionsv1alpha1.BackupBucket) error {
-	openstackClient, err := openstackclient.NewStorageClientFromSecretRef(ctx, a.client, bb.Spec.SecretRef, bb.Spec.Region)
+	openstackClient, err := a.storageClient(ctx, bb)
 	if err != nil {
 		return util.DetermineError(err, helper.KnownCodes)
 	}
@@ -39,10 +39,19 @@ func (a *actuator) Reconcile(ctx context.Context, _ logr.Logger, bb *extensionsv
 }
 
 func (a *actuator) Delete(ctx context.Context, _ logr.Logger, bb *extensionsv1alpha1.BackupBucket) error {
-	openstackClient, err := openstackclient.NewStorageClientFromSecretRef(ctx, a.client, bb.Spec.SecretRef, bb.Spec.Region)
+	openstackClient, err := a.storageClient(ctx, bb)
 	if err != nil {
 		return util.DetermineError(err, helper.KnownCodes)
 	}
 
 	return util.DetermineError(openstackClient.DeleteContainerIfExists(ctx, bb.Name), helper.KnownCodes)
+}
+
+func (a *actuator) storageClient(ctx context.Context, bb *extensionsv1alpha1.BackupBucket) (openstackclient.Storage, error) {
+	opts, err := openstackclient.StorageOptionsFromProviderConfig(bb.Spec.ProviderConfig)
+	if err != nil {
+		return nil, err
+	}
+
+	return openstackclient.NewStorageClientFromSecretRef(ctx, a.client, bb.Spec.SecretRef, bb.Spec.Region, opts...)
 }

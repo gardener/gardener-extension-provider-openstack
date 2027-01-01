@@ -13,7 +13,9 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack/helper"
 	openstackvalidation "github.com/gardener/gardener-extension-provider-openstack/pkg/apis/openstack/validation"
+	"github.com/gardener/gardener-extension-provider-openstack/pkg/openstack"
 )
 
 // backupBucketValidator validates create and update operations on BackupBucket resources,
@@ -38,6 +40,15 @@ func (s *backupBucketValidator) Validate(_ context.Context, newObj, _ client.Obj
 func (b *backupBucketValidator) validateBackupBucket(backupBucket *gardencore.BackupBucket) field.ErrorList {
 	allErrs := field.ErrorList{}
 	allErrs = append(allErrs, openstackvalidation.ValidateBackupBucketCredentialsRef(backupBucket.Spec.CredentialsRef, field.NewPath("spec", "credentialsRef"))...)
+
+	providerConfigPath := field.NewPath("spec", "providerConfig")
+	if backupBucket.Spec.Provider.Type == openstack.Type && backupBucket.Spec.ProviderConfig != nil {
+		config, err := helper.BackupBucketConfigFromRawExtension(backupBucket.Spec.ProviderConfig)
+		if err != nil {
+			return append(allErrs, field.Invalid(providerConfigPath, string(backupBucket.Spec.ProviderConfig.Raw), err.Error()))
+		}
+		allErrs = append(allErrs, openstackvalidation.ValidateBackupBucketConfig(config, providerConfigPath)...)
+	}
 
 	return allErrs
 }

@@ -46,13 +46,11 @@ spec:
             - "/bin/sh"
             - "-c"
             - "/bin/manila-csi-plugin \
-              --nodeid=$(NODE_ID) \
             {{- if .Values.csimanila.runtimeConfig.enabled }}
               --runtime-config-file=/runtimeconfig/runtimeconfig.json \
             {{- end }}
             {{- if .Values.csimanila.topologyAwarenessEnabled }}
               --with-topology \
-              --nodeaz={{ .Values.csimanila.nodeAZ }}
             {{- end }}
               --endpoint=/csi/csi.sock \
               --drivername=$(DRIVER_NAME) \
@@ -63,10 +61,6 @@ spec:
           env:
             - name: DRIVER_NAME
               value: nfs.manila.csi.openstack.org
-            - name: NODE_ID
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: MANILA_SHARE_PROTO
               value: "NFS"
           ports:

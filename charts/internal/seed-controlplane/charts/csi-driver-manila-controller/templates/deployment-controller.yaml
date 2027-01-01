@@ -42,7 +42,6 @@ spec:
           image: {{ index .Values.images "csi-driver-manila" }}
           args:
             - /bin/manila-csi-plugin
-            - --nodeid=$(NODE_ID)
             - --endpoint=/csi/csi.sock
             - --drivername=$(DRIVER_NAME)
             - --v=5
@@ -63,10 +62,6 @@ spec:
           env:
             - name: DRIVER_NAME
               value: nfs.manila.csi.openstack.org
-            - name: NODE_ID
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: MANILA_SHARE_PROTO
               value: NFS
 {{- if .Values.resources.driverController }}

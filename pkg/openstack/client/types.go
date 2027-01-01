@@ -73,6 +73,7 @@ type Option func(opts gophercloud.EndpointOpts) gophercloud.EndpointOpts
 
 // Factory is an interface for constructing OpenStack service clients.
 type Factory interface {
+	ProjectID() (string, error)
 	Compute(options ...Option) (Compute, error)
 	Storage(options ...Option) (Storage, error)
 	DNS(options ...Option) (DNS, error)
@@ -97,6 +98,7 @@ type Compute interface {
 	// Server
 	ListServerGroups(ctx context.Context) ([]servergroups.ServerGroup, error)
 	CreateServer(ctx context.Context, createOpts servers.CreateOpts) (*servers.Server, error)
+	GetServer(ctx context.Context, id string) (*servers.Server, error)
 	DeleteServer(ctx context.Context, id string) error
 	FindServersByName(ctx context.Context, name string) ([]servers.Server, error)
 

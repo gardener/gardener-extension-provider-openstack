@@ -15,6 +15,7 @@ import (
 	"github.com/gophercloud/gophercloud/v2"
 	"github.com/gophercloud/gophercloud/v2/openstack"
 	"github.com/gophercloud/gophercloud/v2/openstack/config"
+	"github.com/gophercloud/gophercloud/v2/openstack/identity/v3/tokens"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -99,6 +100,24 @@ func NewOpenStackClientFromSecretRef(ctx context.Context, c client.Client, secre
 		creds.AuthURL = *keyStoneUrl
 	}
 	return NewOpenstackClientFromCredentials(ctx, creds)
+}
+
+// ProjectID returns the project of the authenticated token, including application credentials.
+func (oc *OpenstackClientFactory) ProjectID() (string, error) {
+	result, ok := oc.providerClient.GetAuthResult().(interface {
+		ExtractProject() (*tokens.Project, error)
+	})
+	if !ok {
+		return "", fmt.Errorf("authentication result does not contain a project")
+	}
+	project, err := result.ExtractProject()
+	if err != nil {
+		return "", fmt.Errorf("could not extract authenticated project: %w", err)
+	}
+	if project == nil || project.ID == "" {
+		return "", fmt.Errorf("authenticated project ID is empty")
+	}
+	return project.ID, nil
 }
 
 // WithRegion returns an Option that can modify the region a client targets.

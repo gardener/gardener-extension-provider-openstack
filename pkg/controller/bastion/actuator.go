@@ -40,19 +40,15 @@ func newActuator(mgr manager.Manager, openstackClientFactory openstackclient.Fac
 	}
 }
 
-func findBastionInstances(ctx context.Context, client openstackclient.Compute, name string) ([]servers.Server, error) {
-	return client.FindServersByName(ctx, name)
-}
-
-func getBastionInstance(ctx context.Context, client openstackclient.Compute, name string) (servers.Server, error) {
-	instances, err := findBastionInstances(ctx, client, name)
+func getBastionInstance(ctx context.Context, client openstackclient.Compute, id string) (servers.Server, error) {
+	instance, err := client.GetServer(ctx, id)
 	if err != nil {
 		return servers.Server{}, fmt.Errorf("failed to get bastion instance: %w", err)
 	}
-	if len(instances) != 1 {
-		return servers.Server{}, fmt.Errorf("expected exactly one bastion instance, got %d", len(instances))
+	if instance == nil || instance.ID != id {
+		return servers.Server{}, fmt.Errorf("bastion instance %q not found", id)
 	}
-	return instances[0], nil
+	return *instance, nil
 }
 
 func createBastionInstance(ctx context.Context, client openstackclient.Compute, parameters servers.CreateOpts) (servers.Server, error) {

@@ -476,7 +476,16 @@ The featuregate `NewWorkerPoolHash` has no impact on the hash calculation for no
 
 ## Profiling
 
-The controller exposes a [pprof](https://pkg.go.dev/net/http/pprof) endpoint on `127.0.0.1:8082` for runtime profiling. It binds to localhost only and is reachable exclusively via `kubectl port-forward`.
+The controller can expose a [pprof](https://pkg.go.dev/net/http/pprof) endpoint for runtime profiling. It is disabled by default and is enabled by setting `profiling.pprofBindAddress` in the `ControllerConfiguration`. With the Helm chart, set it via `config.profiling`:
+
+```yaml
+config:
+  profiling:
+    pprofBindAddress: "127.0.0.1:8082"
+    enableContentionProfiling: false # optional, enables block and mutex profiling
+```
+
+The endpoint is unauthenticated and pprof can expose sensitive information and impact performance. Bind it to localhost only, so that it is reachable exclusively via `kubectl port-forward`, and enable it only while debugging.
 
 To take a heap or goroutine snapshot from a running pod:
 
@@ -485,3 +494,14 @@ kubectl port-forward -n <extension-namespace> <pod-name> 8082:8082
 go tool pprof http://localhost:8082/debug/pprof/heap
 go tool pprof http://localhost:8082/debug/pprof/goroutine
 ```
+
+The `heap`, `goroutine`, `profile` (CPU) and `allocs` profiles only need `pprofBindAddress`. The `block` and `mutex` profiles show where goroutines wait on channels and locks, for example when reconciles are slow while the CPU is idle. They are empty unless `enableContentionProfiling` is `true`. This adds some runtime overhead, so enable it only while investigating:
+
+```bash
+go tool pprof http://localhost:8082/debug/pprof/block
+go tool pprof http://localhost:8082/debug/pprof/mutex
+```
+
+### Cloud-Controller-Manager
+
+The cloud-controller-manager (CCM) of shoot control planes is always started with `--profiling=false`. Upstream, `--profiling` defaults to `true` and serves pprof on the CCM's secure port. This is not configurable via the extension. If profiling is needed to debug an issue, Gardener operators can enable it for the affected CCM Deployment in the seed with a [MutatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/mutating-admission-policy/) that patches the `--profiling` argument, and a MutatingAdmissionPolicyBinding whose `spec.policyName` references that policy. The policy has no effect without the binding. Direct edits to the Deployment are reverted by the next reconciliation.

@@ -27,6 +27,19 @@ type ControllerConfiguration struct {
 	// BastionConfig is the config for the Bastion
 	// Deprecated: Configuring the bastion will be done via CloudProfile in future
 	BastionConfig *BastionConfig
+	// Profiling holds configuration for profiling and debugging related features.
+	// This configuration is meant for debugging purposes only
+	// and should be used in production with caution
+	// as pprof can expose sensitive information and impact performance.
+	Profiling *ProfilingConfiguration
+}
+
+// ProfilingConfiguration contains debugging and profiling configuration.
+type ProfilingConfiguration struct {
+	// PprofBindAddress is the TCP address that the controller should bind to for serving pprof.
+	PprofBindAddress *string
+	// EnableContentionProfiling enables block profiling, if PprofBindAddress is set.
+	EnableContentionProfiling *bool
 }
 
 // ETCD is an etcd configuration.

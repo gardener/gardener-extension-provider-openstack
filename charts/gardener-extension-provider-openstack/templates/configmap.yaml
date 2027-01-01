@@ -29,6 +29,9 @@ data:
 {{- if .Values.config.etcd.backup }}
       backup: {{- toYaml .Values.config.etcd.backup | nindent 8 }}
 {{- end }}
+{{- if .Values.config.profiling }}
+    profiling: {{ toYaml .Values.config.profiling | nindent 6 }}
+{{- end }}
     bastionConfig:
       imageRef:  {{ .Values.config.bastionConfig.imageRef }}
       flavorRef: {{ .Values.config.bastionConfig.flavorRef }}

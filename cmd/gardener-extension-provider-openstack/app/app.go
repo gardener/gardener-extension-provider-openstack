@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	goruntime "runtime"
 	"slices"
 
 	druidcorev1alpha1 "github.com/gardener/etcd-druid/api/core/v1alpha1"
@@ -26,6 +27,7 @@ import (
 	"github.com/spf13/cobra"
 	vpaautoscalingv1 "k8s.io/autoscaler/vertical-pod-autoscaler/pkg/apis/autoscaling.k8s.io/v1"
 	"k8s.io/component-base/version/verflag"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/cluster"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
@@ -168,7 +170,13 @@ func NewControllerManagerCommand(ctx context.Context) *cobra.Command {
 			util.ApplyClientConnectionConfigurationToRESTConfig(configFileOpts.Completed().Config.ClientConnection, restOpts.Completed().Config)
 
 			mopts := mgrOpts.Completed().Options()
-			mopts.PprofBindAddress = "127.0.0.1:8082"
+			if profiling := configFileOpts.Completed().Config.Profiling; profiling != nil && ptr.Deref(profiling.PprofBindAddress, "") != "" {
+				mopts.PprofBindAddress = *profiling.PprofBindAddress
+				if ptr.Deref(profiling.EnableContentionProfiling, false) {
+					goruntime.SetBlockProfileRate(1)
+					goruntime.SetMutexProfileFraction(1)
+				}
+			}
 			mgr, err := manager.New(restOpts.Completed().Config, mopts)
 			if err != nil {
 				return fmt.Errorf("could not instantiate manager: %w", err)

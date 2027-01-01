@@ -14,6 +14,9 @@ etcd:
 #    schedule: "0 */24 * * *"
 #healthCheckConfig:
 #  syncPeriod: 30s
+#profiling:
+#  pprofBindAddress: "127.0.0.1:8082"
+#  enableContentionProfiling: false
 bastionConfig:
   imageRef: ""
   flavorRef: ""

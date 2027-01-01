@@ -486,6 +486,23 @@ var _ = Describe("Shoot validator", func() {
 				Entry("credential-backed, changed provider violates profile", true, "provider", "spec.provider.controlPlaneConfig.loadBalancerProvider"),
 				Entry("credential-backed, changed classes violate profile", true, "classes", "spec.provider.controlPlaneConfig.loadBalancerClasses[0]"),
 			)
+
+			It("should forbid adding a reserved server tag key as worker pool label", func() {
+				shoot.Spec.Provider.Workers[0].Labels = map[string]string{"kubernetes.io/cluster-shoot--other--victim": "x"}
+
+				err := shootValidator.Validate(ctx, shoot, oldShoot)
+				Expect(err).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":  Equal(field.ErrorTypeForbidden),
+					"Field": Equal("spec.provider.workers[0].labels[kubernetes.io/cluster-shoot--other--victim]"),
+				}))))
+			})
+
+			It("should tolerate a reserved server tag key which was already present", func() {
+				oldShoot.Spec.Provider.Workers[0].Labels = map[string]string{"kubernetes.io/cluster-shoot--other--victim": "x"}
+				shoot.Spec.Provider.Workers[0].Labels = map[string]string{"kubernetes.io/cluster-shoot--other--victim": "x"}
+
+				Expect(shootValidator.Validate(ctx, shoot, oldShoot)).To(Succeed())
+			})
 		})
 
 		Context("DNS validation", func() {

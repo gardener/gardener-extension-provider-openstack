@@ -568,6 +568,95 @@ var _ = Describe("Shoot validation", func() {
 		})
 
 	})
+
+	Describe("#ValidateWorkersReservedTagKeys", func() {
+		fldPath := field.NewPath("spec", "provider", "workers")
+
+		newWorker := func(name string, labels map[string]string, machineLabels ...string) core.Worker {
+			worker := core.Worker{Name: name, Labels: labels}
+			if len(machineLabels) > 0 {
+				workerConfig := &apiv1alpha1.WorkerConfig{
+					TypeMeta: metav1.TypeMeta{
+						APIVersion: apiv1alpha1.SchemeGroupVersion.String(),
+						Kind:       "WorkerConfig",
+					},
+				}
+				for _, name := range machineLabels {
+					workerConfig.MachineLabels = append(workerConfig.MachineLabels, apiv1alpha1.MachineLabel{Name: name, Value: "v"})
+				}
+				raw, err := json.Marshal(workerConfig)
+				Expect(err).NotTo(HaveOccurred())
+				worker.ProviderConfig = &runtime.RawExtension{Raw: raw}
+			}
+			return worker
+		}
+
+		It("should allow regular labels", func() {
+			workers := []core.Worker{newWorker("pool", map[string]string{
+				"foo":                            "bar",
+				"kubernetes.io/role":             "node",
+				"node-role.kubernetes.io/worker": "",
+			}, "foo", "vmspec/a")}
+
+			Expect(ValidateWorkersReservedTagKeys(nil, workers, fldPath)).To(BeEmpty())
+		})
+
+		It("should forbid reserved keys in pool labels and machine labels on creation", func() {
+			workers := []core.Worker{newWorker("pool",
+				map[string]string{
+					"kubernetes.io/cluster-shoot--other--victim": "x",
+					"kubernetes.io/role-master":                  "x",
+				},
+				"kubernetes.io-cluster-shoot--other--victim",
+				"prefix-kubernetes.io-cluster-shoot--other--victim",
+				"kubernetes.io-role-node",
+				"foo",
+			)}
+
+			Expect(ValidateWorkersReservedTagKeys(nil, workers, fldPath)).To(ConsistOf(
+				PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeForbidden), "Field": Equal("spec.provider.workers[0].labels[kubernetes.io/cluster-shoot--other--victim]")})),
+				PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeForbidden), "Field": Equal("spec.provider.workers[0].labels[kubernetes.io/role-master]")})),
+				PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeForbidden), "Field": Equal("spec.provider.workers[0].providerConfig.machineLabels[0].name")})),
+				PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeForbidden), "Field": Equal("spec.provider.workers[0].providerConfig.machineLabels[1].name")})),
+				PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeForbidden), "Field": Equal("spec.provider.workers[0].providerConfig.machineLabels[2].name")})),
+			))
+		})
+
+		It("should tolerate reserved keys already present in the same worker pool on update", func() {
+			oldWorkers := []core.Worker{newWorker("pool",
+				map[string]string{"kubernetes.io/cluster-legacy": "x"},
+				"kubernetes.io-role-legacy",
+			)}
+			newWorkers := []core.Worker{newWorker("pool",
+				map[string]string{"kubernetes.io/cluster-legacy": "x", "foo": "bar"},
+				"kubernetes.io-role-legacy", "foo",
+			)}
+
+			Expect(ValidateWorkersReservedTagKeys(oldWorkers, newWorkers, fldPath)).To(BeEmpty())
+		})
+
+		It("should forbid reserved keys newly added on update", func() {
+			oldWorkers := []core.Worker{newWorker("pool",
+				map[string]string{"kubernetes.io/cluster-legacy": "x"},
+			)}
+			newWorkers := []core.Worker{
+				// existing pool: legacy key tolerated, new key forbidden
+				newWorker("pool",
+					map[string]string{"kubernetes.io/cluster-legacy": "x"},
+					"kubernetes.io-cluster-shoot--other--victim",
+				),
+				// new pool: keys of other pools are not inherited
+				newWorker("pool-2",
+					map[string]string{"kubernetes.io/cluster-legacy": "x"},
+				),
+			}
+
+			Expect(ValidateWorkersReservedTagKeys(oldWorkers, newWorkers, fldPath)).To(ConsistOf(
+				PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeForbidden), "Field": Equal("spec.provider.workers[0].providerConfig.machineLabels[0].name")})),
+				PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeForbidden), "Field": Equal("spec.provider.workers[1].labels[kubernetes.io/cluster-legacy]")})),
+			))
+		})
+	})
 })
 
 func copyWorkers(workers []core.Worker) []core.Worker {

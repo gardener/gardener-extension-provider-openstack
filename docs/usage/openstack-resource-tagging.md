@@ -122,3 +122,15 @@ overwrite earlier ones):
 This means `machineLabels` **take precedence** over `workers[].labels` when both
 produce the same metadata key after sanitization, and the system metadata always win over
 both user-defined sources.
+
+### Reserved Metadata Keys
+
+The machine controller identifies the servers belonging to a cluster by the
+`kubernetes.io-cluster-*` and `kubernetes.io-role-*` metadata keys. Therefore,
+label keys from `workers[].labels` or `workerConfig.machineLabels` which contain
+`kubernetes.io-cluster-` or `kubernetes.io-role-` after sanitization (e.g.
+`kubernetes.io/cluster-foo`) are reserved:
+
+- Adding such a label is rejected by the Shoot admission.
+- Such labels which already exist on a worker pool are tolerated by the admission, but
+  they are never written to the server metadata.
